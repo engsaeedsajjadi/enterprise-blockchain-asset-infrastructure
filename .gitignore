@@ -13,3 +13,4 @@ cache/
 artifacts/
 lib/openzeppelin-contracts/
 *.tsbuildinfo
+next-env.d.ts

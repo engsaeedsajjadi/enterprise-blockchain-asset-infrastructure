@@ -8,6 +8,7 @@ import {
   parseAbiItem,
   stringToHex,
   http,
+  zeroHash,
   type Address,
 } from "viem";
 import { bsc, bscTestnet } from "viem/chains";
@@ -30,8 +31,9 @@ const tokenAbi = parseAbi([
 const transferEvent = parseAbiItem(
   "event Transfer(address indexed from, address indexed to, uint256 value)",
 );
+// OpenZeppelin defines DEFAULT_ADMIN_ROLE as bytes32(0), not as a keccak256 hash of its name.
 const roleIds = {
-  admin: keccak256(stringToHex("DEFAULT_ADMIN_ROLE")),
+  admin: zeroHash,
   minter: keccak256(stringToHex("MINTER_ROLE")),
   pauser: keccak256(stringToHex("PAUSER_ROLE")),
 };

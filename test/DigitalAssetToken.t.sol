@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.24;
 
-import {DigitalAssetToken} from "../contracts/token/DigitalAssetToken.sol";
+import { DigitalAssetToken } from "../contracts/token/DigitalAssetToken.sol";
 
 interface Vm {
     function prank(address msgSender) external;
@@ -33,6 +33,14 @@ contract DigitalAssetTokenTest {
         token = _deploy(INITIAL_SUPPLY, MAX_SUPPLY, ADMIN, MINTER, PAUSER);
     }
 
+    /// @dev Pins role identifiers that off-chain readers (src/lib/blockchain.ts) hard-code.
+    function testRoleIdentifiersMatchOffChainReaders() public view {
+        _assertTrue(token.DEFAULT_ADMIN_ROLE() == bytes32(0));
+        _assertTrue(token.MINTER_ROLE() == keccak256("MINTER_ROLE"));
+        _assertTrue(token.PAUSER_ROLE() == keccak256("PAUSER_ROLE"));
+        _assertTrue(token.hasRole(bytes32(0), ADMIN));
+    }
+
     function testConstructorMetadataAndSupply() public view {
         _assertString(token.name(), "Atlas Asset");
         _assertString(token.symbol(), "ATLS");
@@ -52,9 +60,7 @@ contract DigitalAssetTokenTest {
     function testRejectsInitialSupplyAboveCap() public {
         vm.expectRevert(
             abi.encodeWithSelector(
-                DigitalAssetToken.InitialSupplyExceedsMaximum.selector,
-                MAX_SUPPLY + 1,
-                MAX_SUPPLY
+                DigitalAssetToken.InitialSupplyExceedsMaximum.selector, MAX_SUPPLY + 1, MAX_SUPPLY
             )
         );
         _deploy(MAX_SUPPLY + 1, MAX_SUPPLY, ADMIN, MINTER, PAUSER);
@@ -68,14 +74,7 @@ contract DigitalAssetTokenTest {
     function testRejectsZeroRecipientEvenWhenInitialSupplyIsZero() public {
         vm.expectRevert(DigitalAssetToken.ZeroAddress.selector);
         new DigitalAssetToken(
-            "Atlas Asset",
-            "ATLS",
-            0,
-            MAX_SUPPLY,
-            address(0),
-            ADMIN,
-            MINTER,
-            PAUSER
+            "Atlas Asset", "ATLS", 0, MAX_SUPPLY, address(0), ADMIN, MINTER, PAUSER
         );
     }
 
@@ -231,14 +230,7 @@ contract DigitalAssetTokenTest {
         address pauser
     ) private returns (DigitalAssetToken) {
         return new DigitalAssetToken(
-            "Atlas Asset",
-            "ATLS",
-            initialSupply,
-            maxSupply,
-            TREASURY,
-            admin,
-            minter,
-            pauser
+            "Atlas Asset", "ATLS", initialSupply, maxSupply, TREASURY, admin, minter, pauser
         );
     }
 

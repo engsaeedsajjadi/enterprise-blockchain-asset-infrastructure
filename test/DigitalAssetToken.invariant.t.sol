@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.24;
 
-import {DigitalAssetToken} from "../contracts/token/DigitalAssetToken.sol";
+import { DigitalAssetToken } from "../contracts/token/DigitalAssetToken.sol";
 
 interface InvariantVm {
     function prank(address msgSender) external;
@@ -18,14 +18,14 @@ contract SupplyInvariantHandler {
 
     function mint(uint256 requested) external {
         uint256 amount = requested % (token.maxSupply() + 1);
-        try token.mint(address(this), amount) {} catch {}
+        try token.mint(address(this), amount) { } catch { }
     }
 
     function burn(uint256 requested) external {
         uint256 balance = token.balanceOf(address(this));
         if (balance == 0) return;
         uint256 amount = requested % (balance + 1);
-        try token.burn(amount) {} catch {}
+        try token.burn(amount) { } catch { }
     }
 }
 

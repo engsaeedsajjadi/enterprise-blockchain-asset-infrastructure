@@ -286,9 +286,13 @@ export function DashboardApp() {
   }, [network, walletAddress]);
 
   useEffect(() => {
-    void loadDashboard();
+    // Defer the first load so state updates happen outside the effect body.
+    const initial = window.setTimeout(() => void loadDashboard(), 0);
     const timer = window.setInterval(() => void loadDashboard(true), 45_000);
-    return () => window.clearInterval(timer);
+    return () => {
+      window.clearTimeout(initial);
+      window.clearInterval(timer);
+    };
   }, [loadDashboard]);
 
   useEffect(() => {
@@ -303,13 +307,29 @@ export function DashboardApp() {
   }, []);
 
   useEffect(() => {
-    const saved = window.localStorage.getItem("atlas-theme");
-    if (saved === "light" || saved === "dark") setTheme(saved);
+    // Restore the saved theme after hydration; storage can be unavailable in private modes.
+    const timer = window.setTimeout(() => {
+      try {
+        const saved = window.localStorage.getItem("atlas-theme");
+        if (saved === "light" || saved === "dark") setTheme(saved);
+      } catch {
+        // Keep the default theme.
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, []);
 
-  useEffect(() => {
-    window.localStorage.setItem("atlas-theme", theme);
-  }, [theme]);
+  const toggleTheme = useCallback(() => {
+    setTheme((current) => {
+      const next: Theme = current === "dark" ? "light" : "dark";
+      try {
+        window.localStorage.setItem("atlas-theme", next);
+      } catch {
+        // Preference is not persisted when storage is unavailable.
+      }
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     const provider = activeProvider.current;
@@ -902,7 +922,7 @@ export function DashboardApp() {
               </select>
               <Icon name="chevron" size={14} />
             </div>
-            <button className="icon-button theme-toggle" aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`} onClick={() => setTheme(theme === "dark" ? "light" : "dark")}><Icon name={theme === "dark" ? "sun" : "moon"} size={17} /></button>
+            <button className="icon-button theme-toggle" aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`} onClick={toggleTheme}><Icon name={theme === "dark" ? "sun" : "moon"} size={17} /></button>
             <div className="wallet-control">
               {walletAddress ? (
                 <button className="wallet-connected" onClick={() => setWalletMenuOpen((open) => !open)}><span className="wallet-online-dot" /><span className="wallet-short">{shortAddress(walletAddress)}</span><Icon name="chevron" size={13} /></button>
