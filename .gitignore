@@ -12,3 +12,4 @@ coverage/
 cache/
 artifacts/
 lib/openzeppelin-contracts/
+*.tsbuildinfo
