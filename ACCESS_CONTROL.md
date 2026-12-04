@@ -25,3 +25,7 @@ No `BURNER_ROLE`, `TREASURY_MANAGER_ROLE` or `OPERATOR_ROLE` is included: no app
 ## Least privilege and key custody
 
 Use independent hardware-backed signers, separate operational Safe thresholds, least-privileged membership and tested recovery. Never share one EOA key across admin/minter/pause duties. No private key, seed phrase, RPC credential or deployment secret belongs in source, CI logs, browser code or docs. The server does not hold transaction keys.
+
+## Enforcement in deployment scripts
+
+The policy above is enforced in code, not only documented. `script/DeployToken.s.sol` refuses to deploy unless the administrator, minter and pauser are each a Safe v1.4.1 account (pinned code hash) with a threshold of at least 2, the canonical fallback handler, no modules and no guard. `script/VerifyContracts.s.sol` re-checks after deployment that each Safe holds only its own role, the treasury Safe holds none, the deployer holds none and no administrator transfer is pending. Role holders cannot be enumerated on-chain, so the full `RoleGranted`/`RoleRevoked` event history must also be reviewed.

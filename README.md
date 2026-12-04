@@ -26,13 +26,15 @@ The dashboard defaults to BSC Testnet. Without configured chain settings, metric
 
 ## Contract development
 
-The repository includes a Foundry configuration and tests. Install Foundry and dependencies, then run:
+The repository includes a Foundry configuration and tests. OpenZeppelin is installed from npm (see `remappings.txt`). Install Foundry, then run:
 
 ```bash
-forge install OpenZeppelin/openzeppelin-contracts --no-commit
+npm ci
 forge build
 forge test -vvv
 ```
+
+Deployment uses `script/DeployTreasury.s.sol` (Safe accounts), `script/DeployToken.s.sol` and the read-only `script/VerifyContracts.s.sol`; see [`DEPLOYMENT.md`](./DEPLOYMENT.md).
 
 Pin the OpenZeppelin release to the version declared in `package.json` and lockfile before a release; preserve the generated dependency lock and compiler settings. Do not deploy until [`SECURITY.md`](./SECURITY.md), [`DEPLOYMENT.md`](./DEPLOYMENT.md), and [`TESTING.md`](./TESTING.md) gates are satisfied.
 

@@ -14,3 +14,6 @@ artifacts/
 lib/openzeppelin-contracts/
 *.tsbuildinfo
 next-env.d.ts
+# Foundry broadcasts: keep real-network records, ignore local chains and simulations
+broadcast/*/31337/
+broadcast/**/dry-run/
