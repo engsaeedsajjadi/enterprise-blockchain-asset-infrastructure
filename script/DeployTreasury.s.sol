@@ -4,6 +4,7 @@ pragma solidity 0.8.24;
 import { ISafe, ISafeProxyFactory } from "../contracts/interfaces/ISafe.sol";
 import { SafeV141 } from "../contracts/libraries/SafeV141.sol";
 import { CheatAddresses, Cheats, Console, ForgeContext } from "./utils/Cheats.sol";
+import { DeployConfig } from "./utils/DeployConfig.sol";
 import { SafeChecks } from "./utils/SafeChecks.sol";
 
 /// @notice Deploys one Safe v1.4.1 account (SafeL2) through the official canonical factory on
@@ -12,10 +13,10 @@ import { SafeChecks } from "./utils/SafeChecks.sol";
 ///      canonical factory, singleton and fallback handler match the pinned official code hashes,
 ///      and it re-checks the created Safe before returning.
 ///
-///      Environment:
-///        SAFE_LABEL       lowercase label, e.g. "treasury", "admin", "minter", "pauser"
-///        SAFE_OWNERS      comma-separated owner addresses
-///        SAFE_THRESHOLD   required confirmations; at least SafeV141.MIN_THRESHOLD
+///      Settings (environment variable, else config/bsc-testnet.json):
+///        SAFE_LABEL       required; lowercase label: "treasury", "admin", "minter", "pauser"
+///        SAFE_OWNERS      comma-separated owners; default `safes.owners` in the config
+///        SAFE_THRESHOLD   required confirmations; default `safes.threshold` (at least 2)
 ///        SAFE_SALT_NONCE  optional; defaults to uint256(keccak256(label))
 ///      The signer is supplied on the command line (--account, --ledger or --trezor); no key is
 ///      read from the environment.
@@ -62,8 +63,8 @@ contract DeployTreasury {
 
     function readConfig() public view returns (Config memory config) {
         config.label = vm.envString("SAFE_LABEL");
-        config.owners = vm.envAddress("SAFE_OWNERS", ",");
-        config.threshold = vm.envUint("SAFE_THRESHOLD");
+        config.owners = DeployConfig.safeOwners();
+        config.threshold = DeployConfig.safeThreshold();
         config.saltNonce = vm.envOr("SAFE_SALT_NONCE", uint256(keccak256(bytes(config.label))));
     }
 
@@ -144,8 +145,7 @@ contract DeployTreasury {
     }
 
     function _writeManifest(address safe, Config memory config) private {
-        string memory dir = string.concat("deployments/", vm.toString(block.chainid));
-        vm.createDir(dir, true);
+        vm.createDir(DeployConfig.manifestDir(), true);
 
         string memory key = "safe";
         vm.serializeString(key, "kind", "safe");
@@ -164,6 +164,6 @@ contract DeployTreasury {
         );
         string memory json = vm.serializeUint(key, "recordedAtUnixMs", vm.unixTime());
 
-        vm.writeJson(json, string.concat(dir, "/safe-", config.label, ".json"));
+        vm.writeJson(json, DeployConfig.manifestPath(string.concat("safe-", config.label)));
     }
 }

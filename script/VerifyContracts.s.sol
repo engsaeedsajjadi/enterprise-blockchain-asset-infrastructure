@@ -4,6 +4,7 @@ pragma solidity 0.8.24;
 import { DigitalAssetToken } from "../contracts/token/DigitalAssetToken.sol";
 import { SafeV141 } from "../contracts/libraries/SafeV141.sol";
 import { CheatAddresses, Cheats, Console } from "./utils/Cheats.sol";
+import { DeployConfig } from "./utils/DeployConfig.sol";
 import { SafeChecks } from "./utils/SafeChecks.sol";
 
 /// @notice Read-only post-deployment verification of the token and its Safe accounts.
@@ -17,9 +18,11 @@ import { SafeChecks } from "./utils/SafeChecks.sol";
 ///      listed non-holders do not; a complete holder list requires replaying RoleGranted and
 ///      RoleRevoked events from deployment.
 ///
-///      Environment: TOKEN_ADDRESS, TOKEN_ADMIN_SAFE, TOKEN_MINTER_SAFE, TOKEN_PAUSER_SAFE,
-///      TREASURY_SAFE, EXPECTED_TOKEN_NAME, EXPECTED_TOKEN_SYMBOL, EXPECTED_MAX_SUPPLY,
-///      optional DEPLOYER_ADDRESS (checked to hold no role).
+///      On BSC Testnet, addresses default to the manifests in deployments/97 and expected values
+///      to config/bsc-testnet.json, so the script runs with no variables. Elsewhere (or to
+///      override) set: TOKEN_ADDRESS, TOKEN_ADMIN_SAFE, TOKEN_MINTER_SAFE, TOKEN_PAUSER_SAFE,
+///      TREASURY_SAFE, EXPECTED_TOKEN_NAME, EXPECTED_TOKEN_SYMBOL, EXPECTED_MAX_SUPPLY.
+///      Optional DEPLOYER_ADDRESS is checked to hold no role.
 contract VerifyContracts {
     Cheats private constant vm = CheatAddresses.VM;
 
@@ -66,15 +69,29 @@ contract VerifyContracts {
     }
 
     function readConfig() public view returns (Config memory config) {
-        config.token = DigitalAssetToken(vm.envAddress("TOKEN_ADDRESS"));
-        config.adminSafe = vm.envAddress("TOKEN_ADMIN_SAFE");
-        config.minterSafe = vm.envAddress("TOKEN_MINTER_SAFE");
-        config.pauserSafe = vm.envAddress("TOKEN_PAUSER_SAFE");
-        config.treasurySafe = vm.envAddress("TREASURY_SAFE");
-        config.expectedName = vm.envString("EXPECTED_TOKEN_NAME");
-        config.expectedSymbol = vm.envString("EXPECTED_TOKEN_SYMBOL");
-        config.expectedMaxSupply = vm.envUint("EXPECTED_MAX_SUPPLY");
         config.deployer = vm.envOr("DEPLOYER_ADDRESS", address(0));
+        if (block.chainid != 97) {
+            // No default config or manifests exist off testnet: every value must be explicit.
+            config.token = DigitalAssetToken(vm.envAddress("TOKEN_ADDRESS"));
+            config.adminSafe = vm.envAddress("TOKEN_ADMIN_SAFE");
+            config.minterSafe = vm.envAddress("TOKEN_MINTER_SAFE");
+            config.pauserSafe = vm.envAddress("TOKEN_PAUSER_SAFE");
+            config.treasurySafe = vm.envAddress("TREASURY_SAFE");
+            config.expectedName = vm.envString("EXPECTED_TOKEN_NAME");
+            config.expectedSymbol = vm.envString("EXPECTED_TOKEN_SYMBOL");
+            config.expectedMaxSupply = vm.envUint("EXPECTED_MAX_SUPPLY");
+            return config;
+        }
+
+        DeployConfig.TokenParams memory expected = DeployConfig.token();
+        config.token = DigitalAssetToken(DeployConfig.deployedAddress("TOKEN_ADDRESS", "token"));
+        config.adminSafe = DeployConfig.deployedAddress("TOKEN_ADMIN_SAFE", "safe-admin");
+        config.minterSafe = DeployConfig.deployedAddress("TOKEN_MINTER_SAFE", "safe-minter");
+        config.pauserSafe = DeployConfig.deployedAddress("TOKEN_PAUSER_SAFE", "safe-pauser");
+        config.treasurySafe = DeployConfig.deployedAddress("TREASURY_SAFE", "safe-treasury");
+        config.expectedName = vm.envOr("EXPECTED_TOKEN_NAME", expected.name);
+        config.expectedSymbol = vm.envOr("EXPECTED_TOKEN_SYMBOL", expected.symbol);
+        config.expectedMaxSupply = vm.envOr("EXPECTED_MAX_SUPPLY", expected.maxSupply);
     }
 
     function verify(Config memory config) public view returns (Report memory report) {

@@ -9,6 +9,12 @@
 - `deployments/` manifests, written only on `--broadcast`/`--resume`.
 - 29 integration tests on the official Safe bytecode (`test/integration/SafeTreasury.t.sol`, fixtures in `test/fixtures/safe-v1.4.1/`).
 
+### Added — default deployment settings
+- `config/bsc-testnet.json` with placeholder defaults: `Digital Asset Token` / `DAT`, 100 million initial supply to the treasury Safe, 1 billion cap, 2-of-N Safes. Safe owners are left empty and must be provided before a testnet deployment.
+- Scripts read settings from the config and Safe/token addresses from earlier manifests; environment variables override for a single run. `DEPLOYMENTS_DIR` redirects manifests.
+- `script/rehearse-local.sh`: full deployment rehearsal on a local chain ID 97 with official Safe bytecode; runs in CI. Output goes to the git-ignored `deployments/.rehearsal/`.
+- `test/DeployConfig.t.sol`: pins the defaults and the missing-owner, wrong-chain and missing-manifest errors.
+
 ### Changed — deployment
 - `DeployToken` no longer reads `DEPLOYER_PRIVATE_KEY`; the signer comes from the command line (`--ledger`, `--trezor`, `--account`). It now requires the admin, minter and pauser to be verified multisig Safes and writes `deployments/97/token.json` on broadcast. Constructor arguments are unchanged.
 

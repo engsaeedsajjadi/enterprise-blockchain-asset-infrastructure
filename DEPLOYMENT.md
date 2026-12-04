@@ -24,33 +24,48 @@ Before sending anything, `DeployTreasury` and `DeployToken` confirm that the can
 
 Safe policy enforced by the scripts: threshold of at least 2; threshold not above the owner count; no duplicate, zero or contract owners (EIP-7702-delegated keys are allowed); canonical fallback handler; no modules; no guard. Changing that policy requires a reviewed code change, not an environment flag.
 
+### Settings: `config/bsc-testnet.json`
+
+The scripts read their settings from this file, so most runs need no variables. It currently holds **placeholder defaults**, to be replaced when the project owner decides:
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `token.name` / `token.symbol` | `Digital Asset Token` / `DAT` | Fixed at deployment |
+| `token.initialSupplyTokens` | `100000000` (100 million) | Minted to the treasury Safe at deployment; whole tokens |
+| `token.maxSupplyTokens` | `1000000000` (1 billion) | Immutable cap; whole tokens |
+| `safes.threshold` | `2` | Confirmations each Safe needs (minimum 2) |
+| `safes.owners` | empty | Owner addresses, the same list for all four Safes. **Must be filled in** before a testnet deployment; the scripts stop with `NoSafeOwnersConfigured` until then |
+
+To change a value later, edit the file and run the scripts again. Name, symbol and cap are fixed inside a deployed token, so changing them means deploying a new token; on testnet that is expected. An environment variable with the same purpose (`SAFE_OWNERS`, `SAFE_THRESHOLD`, `TOKEN_NAME`, `TOKEN_SYMBOL`, `TOKEN_INITIAL_SUPPLY`, `TOKEN_MAX_SUPPLY` in base units) overrides the file for one run, for example to give the minter Safe different owners.
+
+`DeployToken` and `VerifyContracts` find the Safe and token addresses in the manifests from earlier steps (`deployments/97/`), so they do not need to be copied by hand.
+
+### Rehearsal without a wallet
+
+`script/rehearse-local.sh` runs the whole sequence below on a throwaway local chain with chain ID 97 and the official Safe bytecode, using the config defaults and anvil's public development accounts. It needs no RPC, wallet or test BNB, writes only to the git-ignored `deployments/.rehearsal/`, and runs in CI on every pull request. It proves the scripts work; it is not a testnet deployment.
+
 ### Commands (BSC Testnet)
 
 ```bash
 export RPC=$BSC_TESTNET_RPC_URL           # cast chain-id --rpc-url $RPC must print 97
 export SIGNER="--ledger"                   # or: --account <keystore-name>
 
-# 1. Safes — repeat with SAFE_LABEL=admin, minter, pauser (owner lists may differ per role)
-SAFE_LABEL=treasury SAFE_OWNERS=0xOwner1,0xOwner2,0xOwner3 SAFE_THRESHOLD=2 \
-  forge script script/DeployTreasury.s.sol --rpc-url $RPC $SIGNER            # simulate
-SAFE_LABEL=treasury SAFE_OWNERS=0xOwner1,0xOwner2,0xOwner3 SAFE_THRESHOLD=2 \
-  forge script script/DeployTreasury.s.sol --rpc-url $RPC $SIGNER --broadcast
+# 1. Safes (owners and threshold from config/bsc-testnet.json)
+for label in treasury admin minter pauser; do
+  SAFE_LABEL=$label forge script script/DeployTreasury.s.sol --rpc-url $RPC $SIGNER --broadcast
+done
+# Leave out --broadcast first to simulate.
 
-# 2. Token (base units; 18 decimals)
-TOKEN_NAME="..." TOKEN_SYMBOL="..." TOKEN_INITIAL_SUPPLY=... TOKEN_MAX_SUPPLY=... \
-TOKEN_INITIAL_RECIPIENT=<treasury Safe> TOKEN_ADMIN_SAFE=<admin Safe> \
-TOKEN_MINTER_SAFE=<minter Safe> TOKEN_PAUSER_SAFE=<pauser Safe> \
-  forge script script/DeployToken.s.sol --rpc-url $RPC $SIGNER --broadcast
+# 2. Token (parameters from the config; Safes from deployments/97/)
+forge script script/DeployToken.s.sol --rpc-url $RPC $SIGNER --broadcast
 
-# 3. Source verification on BscScan Testnet (constructor args must match token.json)
+# 3. Source verification on BscScan Testnet (constructor args must match deployments/97/token.json)
 forge verify-contract <token address> contracts/token/DigitalAssetToken.sol:DigitalAssetToken \
   --chain 97 --etherscan-api-key $ETHERSCAN_API_KEY --watch \
   --constructor-args $(cast abi-encode "constructor(string,string,uint256,uint256,address,address,address,address)" \
     "<name>" "<symbol>" <initial> <max> <recipient> <admin> <minter> <pauser>)
 
-# 4. On-chain configuration check (read-only, no --broadcast)
-TOKEN_ADDRESS=... TOKEN_ADMIN_SAFE=... TOKEN_MINTER_SAFE=... TOKEN_PAUSER_SAFE=... \
-TREASURY_SAFE=... EXPECTED_TOKEN_NAME="..." EXPECTED_TOKEN_SYMBOL="..." EXPECTED_MAX_SUPPLY=... \
+# 4. On-chain configuration check (read-only)
 DEPLOYER_ADDRESS=<deployer> forge script script/VerifyContracts.s.sol --rpc-url $RPC
 ```
 

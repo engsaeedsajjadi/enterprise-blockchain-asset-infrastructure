@@ -1,0 +1,14 @@
+{
+  "_comment": "Default BSC Testnet deployment settings. Placeholder values until the project owner decides; edit this file and redeploy on testnet to change them. Supplies are whole tokens (18 decimals are applied by the scripts).",
+  "chainId": 97,
+  "token": {
+    "name": "Digital Asset Token",
+    "symbol": "DAT",
+    "initialSupplyTokens": 100000000,
+    "maxSupplyTokens": 1000000000
+  },
+  "safes": {
+    "threshold": 2,
+    "owners": []
+  }
+}

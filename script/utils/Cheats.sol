@@ -19,6 +19,10 @@ interface Cheats {
         view
         returns (string memory);
     function envOr(string calldata name, address defaultValue) external view returns (address);
+    function envOr(string calldata name, string calldata delimiter, address[] calldata defaultValue)
+        external
+        view
+        returns (address[] memory);
     function setEnv(string calldata name, string calldata value) external;
 
     // Broadcasting and execution context
@@ -48,6 +52,24 @@ interface Cheats {
         external
         returns (string memory);
     function writeJson(string calldata json, string calldata path) external;
+    function exists(string calldata path) external view returns (bool);
+    function keyExistsJson(string calldata json, string calldata key) external view returns (bool);
+    function parseJsonString(string calldata json, string calldata key)
+        external
+        pure
+        returns (string memory);
+    function parseJsonUint(string calldata json, string calldata key)
+        external
+        pure
+        returns (uint256);
+    function parseJsonAddress(string calldata json, string calldata key)
+        external
+        pure
+        returns (address);
+    function parseJsonAddressArray(string calldata json, string calldata key)
+        external
+        pure
+        returns (address[] memory);
     function createDir(string calldata path, bool recursive) external;
     function readFile(string calldata path) external view returns (string memory);
     function parseJsonBytes(string calldata json, string calldata key)

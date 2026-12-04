@@ -34,7 +34,7 @@ forge build
 forge test -vvv
 ```
 
-Deployment uses `script/DeployTreasury.s.sol` (Safe accounts), `script/DeployToken.s.sol` and the read-only `script/VerifyContracts.s.sol`; see [`DEPLOYMENT.md`](./DEPLOYMENT.md).
+Deployment uses `script/DeployTreasury.s.sol` (Safe accounts), `script/DeployToken.s.sol` and the read-only `script/VerifyContracts.s.sol`, with settings in `config/bsc-testnet.json` (placeholder defaults until the owner decides). To see the whole flow without a wallet, run `script/rehearse-local.sh`. See [`DEPLOYMENT.md`](./DEPLOYMENT.md).
 
 Pin the OpenZeppelin release to the version declared in `package.json` and lockfile before a release; preserve the generated dependency lock and compiler settings. Do not deploy until [`SECURITY.md`](./SECURITY.md), [`DEPLOYMENT.md`](./DEPLOYMENT.md), and [`TESTING.md`](./TESTING.md) gates are satisfied.
 
