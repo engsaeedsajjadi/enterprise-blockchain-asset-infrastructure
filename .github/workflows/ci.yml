@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contracts:
+    name: Contracts (build, test, static analysis)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # OpenZeppelin is resolved from node_modules (see remappings.txt).
+      - name: Install dependencies
+        run: npm ci
+
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.5.1
+
+      - name: Check formatting
+        run: forge fmt --check
+
+      - name: Compile contracts
+        run: forge build --sizes
+
+      - name: Run unit, fuzz and invariant tests
+        run: forge test -vvv
+
+      - name: Gas report
+        run: forge test --gas-report > gas-report.txt
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Static analysis (Slither)
+        run: |
+          pip install slither-analyzer==0.11.6 crytic-compile==0.4.2
+          rm -rf out cache
+          forge build --build-info --skip test script
+          slither . --ignore-compile --filter-paths "node_modules" --fail-low
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: contract-reports
+          path: gas-report.txt
+          if-no-files-found: ignore
+
+  dashboard:
+    name: Dashboard (typecheck, lint, build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      # The health route needs DATABASE_URL at module load; no database is contacted during build.
+      - name: Build
+        run: npm run build
+        env:
+          DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci
+          NEXT_TELEMETRY_DISABLED: "1"

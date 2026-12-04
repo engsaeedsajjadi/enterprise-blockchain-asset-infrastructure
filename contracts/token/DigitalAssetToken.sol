@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.24;
 
-import {AccessControlDefaultAdminRules} from "@openzeppelin/contracts/access/extensions/AccessControlDefaultAdminRules.sol";
-import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
-import {ERC20Burnable} from "@openzeppelin/contracts/token/ERC20/extensions/ERC20Burnable.sol";
-import {ERC20Capped} from "@openzeppelin/contracts/token/ERC20/extensions/ERC20Capped.sol";
-import {ERC20Pausable} from "@openzeppelin/contracts/token/ERC20/extensions/ERC20Pausable.sol";
+import {
+    AccessControlDefaultAdminRules
+} from "@openzeppelin/contracts/access/extensions/AccessControlDefaultAdminRules.sol";
+import { ERC20 } from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
+import { ERC20Burnable } from "@openzeppelin/contracts/token/ERC20/extensions/ERC20Burnable.sol";
+import { ERC20Capped } from "@openzeppelin/contracts/token/ERC20/extensions/ERC20Capped.sol";
+import { ERC20Pausable } from "@openzeppelin/contracts/token/ERC20/extensions/ERC20Pausable.sol";
 
 /// @title DigitalAssetToken
 /// @notice Non-upgradeable, capped ERC-20 with separated issuance and pause roles.
@@ -67,9 +69,7 @@ contract DigitalAssetToken is
         if (initialRecipient_ == address(0) || minter_ == address(0) || pauser_ == address(0)) {
             revert ZeroAddress();
         }
-        if (
-            defaultAdmin_ == minter_ || defaultAdmin_ == pauser_ || minter_ == pauser_
-        ) {
+        if (defaultAdmin_ == minter_ || defaultAdmin_ == pauser_ || minter_ == pauser_) {
             revert RoleAddressesMustBeDistinct();
         }
         if (initialSupply_ > maxSupply_) {

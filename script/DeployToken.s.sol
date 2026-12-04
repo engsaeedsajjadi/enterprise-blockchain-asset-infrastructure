@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.24;
 
-import {DigitalAssetToken} from "../contracts/token/DigitalAssetToken.sol";
+import { DigitalAssetToken } from "../contracts/token/DigitalAssetToken.sol";
 
 interface VmDeploy {
     function envAddress(string calldata name) external view returns (address);
