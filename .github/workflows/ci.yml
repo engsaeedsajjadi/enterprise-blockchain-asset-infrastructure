@@ -44,6 +44,11 @@ jobs:
       - name: Gas report
         run: forge test --gas-report > gas-report.txt
 
+      # End-to-end run of the real deployment scripts on a local chain with chain ID 97 and the
+      # official Safe bytecode; writes only to the git-ignored deployments/.rehearsal folder.
+      - name: Deployment rehearsal (local chain)
+        run: script/rehearse-local.sh
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

@@ -2,6 +2,23 @@
 
 ## Unreleased — initial engineering baseline
 
+### Added — treasury and deployment
+- `script/DeployTreasury.s.sol`: creates Safe v1.4.1 (SafeL2) accounts through the official canonical factory on BSC Testnet. Refuses to run unless the factory, singleton and fallback handler match pinned official code hashes; enforces threshold ≥ 2, key-holder owners, no duplicates; re-checks the created Safe.
+- `script/VerifyContracts.s.sol`: read-only post-deployment checks for token metadata, supply accounting, admin/role separation, pending admin transfers and each Safe's singleton, version, threshold, fallback handler, modules and guard.
+- `contracts/interfaces/ISafe.sol`, `contracts/libraries/SafeV141.sol` (pinned canonical addresses and code hashes), `script/utils/SafeChecks.sol`, `script/utils/Cheats.sol`.
+- `deployments/` manifests, written only on `--broadcast`/`--resume`.
+- 29 integration tests on the official Safe bytecode (`test/integration/SafeTreasury.t.sol`, fixtures in `test/fixtures/safe-v1.4.1/`).
+
+### Added — default deployment settings
+- `config/bsc-testnet.json` with placeholder defaults: `Digital Asset Token` / `DAT`, 100 million initial supply to the treasury Safe, 1 billion cap, 2-of-N Safes. Safe owners are left empty and must be provided before a testnet deployment.
+- Scripts read settings from the config and Safe/token addresses from earlier manifests; environment variables override for a single run. `DEPLOYMENTS_DIR` redirects manifests.
+- `script/rehearse-local.sh`: full deployment rehearsal on a local chain ID 97 with official Safe bytecode; runs in CI. Output goes to the git-ignored `deployments/.rehearsal/`.
+- `script/deploy-testnet.sh`: one-command BSC Testnet deployment for the operator's own computer. Creates encrypted keystores locally, fills empty Safe owners in the config, waits for faucet funding, deploys idempotently, runs `VerifyContracts`, and optionally verifies on BscScan. Tested against a local chain ID 97; not yet run on BSC Testnet.
+- `test/DeployConfig.t.sol`: pins the defaults and the missing-owner, wrong-chain and missing-manifest errors.
+
+### Changed — deployment
+- `DeployToken` no longer reads `DEPLOYER_PRIVATE_KEY`; the signer comes from the command line (`--ledger`, `--trezor`, `--account`). It now requires the admin, minter and pauser to be verified multisig Safes and writes `deployments/97/token.json` on broadcast. Constructor arguments are unchanged.
+
 ### Fixed
 - Dashboard read `DEFAULT_ADMIN_ROLE` as `keccak256("DEFAULT_ADMIN_ROLE")`; OpenZeppelin defines it as `bytes32(0)`, so the real administrator was never shown as admin. Now uses `zeroHash`.
 - Two `react-hooks/set-state-in-effect` lint errors in the dashboard; theme preference is now saved on toggle and storage access is wrapped in try/catch.

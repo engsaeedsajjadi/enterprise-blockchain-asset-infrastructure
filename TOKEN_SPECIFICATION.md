@@ -13,6 +13,8 @@ Candidate ERC-20 implementation for BNB Smart Chain. It is non-upgradeable and h
 | Decimals | OpenZeppelin default, 18; display metadata only, arithmetic remains integer base units |
 | Initial supply | Constructor amount in base units; minted once to a nonzero recipient; may be zero |
 | Maximum supply | Constructor-fixed, nonzero cap; initial supply cannot exceed it; cannot be changed post-deployment |
+
+Testnet placeholder defaults live in `config/bsc-testnet.json`: name `Digital Asset Token`, symbol `DAT`, initial supply 100,000,000 (to the treasury Safe), maximum supply 1,000,000,000. They exist only so the deployment flow can run; they are **not** owner-approved economics and must be replaced before any mainnet decision.
 | Total supply | ERC-20 `totalSupply()`; falls when tokens are burned |
 | Lifetime minted | `totalMinted()`; counts constructor and subsequent successful issuance, including tokens later burned |
 | Cumulative burned | `totalBurned()`; counts all successful burns; can exceed the cap if supply is later re-issued |
