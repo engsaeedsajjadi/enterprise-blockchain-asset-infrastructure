@@ -44,7 +44,24 @@ To change a value later, edit the file and run the scripts again. Name, symbol a
 
 `script/rehearse-local.sh` runs the whole sequence below on a throwaway local chain with chain ID 97 and the official Safe bytecode, using the config defaults and anvil's public development accounts. It needs no RPC, wallet or test BNB, writes only to the git-ignored `deployments/.rehearsal/`, and runs in CI on every pull request. It proves the scripts work; it is not a testnet deployment.
 
-### Commands (BSC Testnet)
+### One command on your own computer (testnet trial)
+
+```bash
+npm ci
+script/deploy-testnet.sh            # optional: ETHERSCAN_API_KEY=... for BscScan verification
+```
+
+It asks once for a keystore password, then:
+
+1. Creates (once) four encrypted Foundry keystores in `~/.foundry/keystores`: `dat-testnet-deployer` and `dat-testnet-owner-1` to `-3`. Keys stay on that computer.
+2. If `safes.owners` in the config is empty, writes the three owner addresses there.
+3. Prints the deployer address and waits until it holds at least 0.02 tBNB. Fund it from the [BNB Chain testnet faucet](https://www.bnbchain.org/en/testnet-faucet); the faucet needs a human (captcha).
+4. Deploys the four Safes and the token, skipping anything already recorded in `deployments/97/`, so it is safe to run again after an interruption.
+5. Runs `VerifyContracts`, and verifies the token source on BscScan when `ETHERSCAN_API_KEY` is set.
+
+It refuses to run unless the RPC reports chain ID 97. All three owner keys on one computer is acceptable **only** for a testnet trial; mainnet Safe owners must be separate people using hardware wallets. The script was tested end to end against a local chain with chain ID 97 and the official Safe bytecode, including waiting for funds, a repeat run that skipped finished steps, and constructor arguments matching the deployment transaction; it has not yet been run against BSC Testnet itself.
+
+### Commands (BSC Testnet), step by step
 
 ```bash
 export RPC=$BSC_TESTNET_RPC_URL           # cast chain-id --rpc-url $RPC must print 97

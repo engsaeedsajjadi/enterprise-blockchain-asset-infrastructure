@@ -13,6 +13,7 @@
 - `config/bsc-testnet.json` with placeholder defaults: `Digital Asset Token` / `DAT`, 100 million initial supply to the treasury Safe, 1 billion cap, 2-of-N Safes. Safe owners are left empty and must be provided before a testnet deployment.
 - Scripts read settings from the config and Safe/token addresses from earlier manifests; environment variables override for a single run. `DEPLOYMENTS_DIR` redirects manifests.
 - `script/rehearse-local.sh`: full deployment rehearsal on a local chain ID 97 with official Safe bytecode; runs in CI. Output goes to the git-ignored `deployments/.rehearsal/`.
+- `script/deploy-testnet.sh`: one-command BSC Testnet deployment for the operator's own computer. Creates encrypted keystores locally, fills empty Safe owners in the config, waits for faucet funding, deploys idempotently, runs `VerifyContracts`, and optionally verifies on BscScan. Tested against a local chain ID 97; not yet run on BSC Testnet.
 - `test/DeployConfig.t.sol`: pins the defaults and the missing-owner, wrong-chain and missing-manifest errors.
 
 ### Changed — deployment
