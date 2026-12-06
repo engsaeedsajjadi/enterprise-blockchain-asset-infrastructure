@@ -8,7 +8,13 @@
   },
   "safes": {
     "threshold": 3,
-    "owners": []
+    "owners": [
+      "0xC7a1Dd44faAB3bd864Cd4480aE06D1d1B44FD50F",
+      "0xC90e34926687FB7fB49F830A92109F30299A2B2D",
+      "0x2E2E060fb9E3B8a68a4669EdfAA5D9f3d7F24790",
+      "0xdA63aE01892e55dca799B39De6Dc7f54fb95b9bA",
+      "0x123a415eD7346676cDC683ea75F79e4900C3cBd7"
+    ]
   },
   "reserveAsset": "",
   "reserve": {

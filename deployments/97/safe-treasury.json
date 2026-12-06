@@ -1,0 +1,21 @@
+{
+  "address": "0xbF11ecb24c9E62C72BEB85c7Af0C127065F56C80",
+  "chainId": 97,
+  "fallbackHandler": "0xfd0732Dc9E303f09fCEf3a7388Ad10A83459Ec99",
+  "kind": "safe",
+  "label": "treasury",
+  "owners": [
+    "0xC7a1Dd44faAB3bd864Cd4480aE06D1d1B44FD50F",
+    "0xC90e34926687FB7fB49F830A92109F30299A2B2D",
+    "0x2E2E060fb9E3B8a68a4669EdfAA5D9f3d7F24790",
+    "0xdA63aE01892e55dca799B39De6Dc7f54fb95b9bA",
+    "0x123a415eD7346676cDC683ea75F79e4900C3cBd7"
+  ],
+  "proxyFactory": "0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67",
+  "recordedAtUnixMs": 1796570580526,
+  "safeVersion": "1.4.1",
+  "saltNonce": "92201317542575774074201442633946554641178934974124204815448024616141992941740",
+  "singleton": "0x29fcB43b46531BcA003ddC8FCB67FFE91900C762",
+  "threshold": 3,
+  "transactions": "see broadcast/DeployTreasury.s.sol/<chainId>/run-latest.json"
+}
