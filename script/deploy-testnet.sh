@@ -17,6 +17,7 @@
 #   BSC_TESTNET_RPC_URL     default https://bsc-testnet-rpc.publicnode.com
 #   ETHERSCAN_API_KEY       optional; enables BscScan source verification
 #   MIN_DEPLOYER_BALANCE    default 0.05 (tBNB)
+#   GAS_PRICE_WEI           default 1000000000 (1 gwei, legacy transactions)
 #   KEYSTORE_DIR            default ~/.foundry/keystores
 #   KEYSTORE_PASSWORD_FILE  optional; otherwise the password is asked once
 
@@ -113,9 +114,12 @@ echo "balance: $(balance) tBNB"
 
 # ---------------------------------------------------------------- deployment
 SIGNER=(--keystore "$KEYSTORE_DIR/$DEPLOYER" --password-file "$PASSWORD_FILE" --sender "$DEPLOYER_ADDRESS")
+# BSC has no EIP-1559 base fee, so Foundry's automatic estimate can come out at 1 wei and the
+# transaction never confirms. Send legacy transactions at a fixed price instead (default 1 gwei).
+GAS=(--legacy --with-gas-price "${GAS_PRICE_WEI:-1000000000}")
 run() {
   # shellcheck disable=SC2086
-  forge script "$@" --rpc-url "$RPC" "${SIGNER[@]}" $FORGE_ARGS
+  forge script "$@" --rpc-url "$RPC" "${SIGNER[@]}" "${GAS[@]}" $FORGE_ARGS
 }
 
 if [ -f "$MANIFESTS/safe-treasury.json" ]; then
