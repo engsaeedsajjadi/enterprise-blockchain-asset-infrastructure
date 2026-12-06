@@ -55,8 +55,11 @@ trap 'rm -f "$PASSWORD_FILE"' EXIT
 if [ -n "${KEYSTORE_PASSWORD_FILE:-}" ]; then
   cat "$KEYSTORE_PASSWORD_FILE" > "$PASSWORD_FILE"
 else
-  read -r -s -p "Keystore password (new or existing): " PASSWORD; echo
-  [ ${#PASSWORD} -ge 8 ] || die "use at least 8 characters"
+  echo "Typing is hidden: nothing appears on screen while you type. Press Enter when done."
+  read -r -s -p "Keystore password (new or existing, at least 8 characters): " PASSWORD \
+    || die "no password was entered"
+  echo
+  [ ${#PASSWORD} -ge 8 ] || die "the password must be at least 8 characters (got ${#PASSWORD})"
   printf '%s' "$PASSWORD" > "$PASSWORD_FILE"
   unset PASSWORD
 fi
