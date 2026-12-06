@@ -1,14 +1,24 @@
 {
-  "_comment": "Default BSC Testnet deployment settings. Placeholder values until the project owner decides; edit this file and redeploy on testnet to change them. Supplies are whole tokens (18 decimals are applied by the scripts).",
+  "_comment": "BSC Testnet deployment settings. Placeholder defaults until the client decides; edit and redeploy on testnet to change. Token amounts are whole tokens, reserve-asset amounts are whole units (18 decimals are applied by the scripts). An empty reserveAsset makes the testnet script deploy a clearly labelled test stablecoin ('Test USD (testnet only)', tUSD).",
   "chainId": 97,
   "token": {
-    "name": "Digital Asset Token",
-    "symbol": "DAT",
-    "initialSupplyTokens": 100000000,
-    "maxSupplyTokens": 1000000000
+    "name": "DOLR",
+    "symbol": "DOLR",
+    "totalSupplyTokens": 10000000000
   },
   "safes": {
-    "threshold": 2,
+    "threshold": 3,
     "owners": []
+  },
+  "reserveAsset": "",
+  "reserve": {
+    "minimumUnits": 500,
+    "depositUnits": 500,
+    "lockDays": 365
+  },
+  "liquidity": {
+    "tokenAmountTokens": 2000000000,
+    "reserveAssetAmountUnits": 100,
+    "lockDays": 365
   }
 }

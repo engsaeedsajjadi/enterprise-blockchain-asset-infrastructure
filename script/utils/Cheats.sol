@@ -27,6 +27,7 @@ interface Cheats {
 
     // Broadcasting and execution context
     function startBroadcast() external;
+    function startBroadcast(address signer) external;
     function stopBroadcast() external;
     /// @dev Argument is Foundry's ForgeContext enum; see ForgeContext below.
     function isContext(uint8 context) external view returns (bool);
@@ -53,6 +54,7 @@ interface Cheats {
         returns (string memory);
     function writeJson(string calldata json, string calldata path) external;
     function exists(string calldata path) external view returns (bool);
+    function parseAddress(string calldata value) external pure returns (address);
     function keyExistsJson(string calldata json, string calldata key) external view returns (bool);
     function parseJsonString(string calldata json, string calldata key)
         external
@@ -83,6 +85,7 @@ interface Cheats {
     // Test-only state manipulation
     function etch(address target, bytes calldata code) external;
     function deal(address account, uint256 newBalance) external;
+    function warp(uint256 newTimestamp) external;
     function chainId(uint256 newChainId) external;
     function sign(uint256 privateKey, bytes32 digest)
         external

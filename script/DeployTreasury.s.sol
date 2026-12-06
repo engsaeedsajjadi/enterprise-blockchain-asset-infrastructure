@@ -8,13 +8,14 @@ import { DeployConfig } from "./utils/DeployConfig.sol";
 import { SafeChecks } from "./utils/SafeChecks.sol";
 
 /// @notice Deploys one Safe v1.4.1 account (SafeL2) through the official canonical factory on
-///         BSC Testnet. Used for the treasury Safe and for each token role-holder Safe.
+///         BNB Smart Chain. Used for the treasury Safe (3-of-5 by default). Testnet always;
+///         mainnet only with CONFIRM_MAINNET=I-UNDERSTAND-THIS-IS-MAINNET.
 /// @dev No custom multisignature logic is deployed. The script refuses to run unless the
 ///      canonical factory, singleton and fallback handler match the pinned official code hashes,
 ///      and it re-checks the created Safe before returning.
 ///
-///      Settings (environment variable, else config/bsc-testnet.json):
-///        SAFE_LABEL       required; lowercase label: "treasury", "admin", "minter", "pauser"
+///      Settings (environment variable, else config/bsc-testnet.json or bsc-mainnet.json):
+///        SAFE_LABEL       required; lowercase label, normally "treasury"
 ///        SAFE_OWNERS      comma-separated owners; default `safes.owners` in the config
 ///        SAFE_THRESHOLD   required confirmations; default `safes.threshold` (at least 2)
 ///        SAFE_SALT_NONCE  optional; defaults to uint256(keccak256(label))
@@ -23,7 +24,6 @@ import { SafeChecks } from "./utils/SafeChecks.sol";
 contract DeployTreasury {
     Cheats private constant vm = CheatAddresses.VM;
 
-    error TestnetOnly(uint256 chainId);
     error InvalidLabel(string label);
     error NoOwners();
     error InvalidOwner(address owner);
@@ -73,7 +73,7 @@ contract DeployTreasury {
     ///      signer is an accountable key holder; contract owners such as nested Safes need a
     ///      separately reviewed change.
     function validate(Config memory config) public view {
-        if (block.chainid != 97) revert TestnetOnly(block.chainid);
+        DeployConfig.requireDeployableChain();
         _validateLabel(config.label);
         SafeChecks.checkInfrastructure();
 

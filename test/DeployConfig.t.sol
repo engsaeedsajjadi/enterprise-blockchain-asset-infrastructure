@@ -10,6 +10,10 @@ contract DeployConfigHarness {
         return DeployConfig.token();
     }
 
+    function system() external view returns (DeployConfig.SystemParams memory) {
+        return DeployConfig.system();
+    }
+
     function safeOwners() external view returns (address[] memory) {
         return DeployConfig.safeOwners();
     }
@@ -18,17 +22,22 @@ contract DeployConfigHarness {
         return DeployConfig.safeThreshold();
     }
 
+    function requireDeployableChain() external view {
+        DeployConfig.requireDeployableChain();
+    }
+
     function deployedAddress(string memory envName, string memory file)
         external
         view
         returns (address)
     {
-        return DeployConfig.deployedAddress(envName, file);
+        return DeployConfig.deployedAddress(envName, file, ".address");
     }
 }
 
-/// @notice Pins the default deployment settings in config/bsc-testnet.json and the behaviour
-///         when values are missing. Update the expected defaults here when the owner decides.
+/// @notice Pins the default settings in config/bsc-testnet.json and config/bsc-mainnet.json and
+///         the behaviour when values are missing. Update the expected values when the client
+///         decides.
 contract DeployConfigTest {
     Cheats private constant vm = CheatAddresses.VM;
 
@@ -39,28 +48,51 @@ contract DeployConfigTest {
         harness = new DeployConfigHarness();
     }
 
-    function testTokenDefaultsAreInBaseUnits() public view {
+    function testTokenDefaults() public view {
         DeployConfig.TokenParams memory params = harness.token();
-        _assertTrue(keccak256(bytes(params.name)) == keccak256("Digital Asset Token"));
-        _assertTrue(keccak256(bytes(params.symbol)) == keccak256("DAT"));
-        _assertTrue(params.initialSupply == 100_000_000 ether);
-        _assertTrue(params.maxSupply == 1_000_000_000 ether);
-        _assertTrue(params.initialSupply <= params.maxSupply);
+        _true(keccak256(bytes(params.name)) == keccak256("DOLR"));
+        _true(keccak256(bytes(params.symbol)) == keccak256("DOLR"));
+        _true(params.totalSupply == 10_000_000_000 ether);
     }
 
-    function testDefaultThresholdMeetsMultisigPolicy() public view {
-        _assertTrue(harness.safeThreshold() >= 2);
+    function testSystemDefaults() public view {
+        DeployConfig.SystemParams memory s = harness.system();
+        _true(s.reserveAsset == address(0)); // testnet deploys a labelled test stablecoin
+        _true(s.reserveMinimumUnits == 500);
+        _true(s.reserveDepositUnits >= s.reserveMinimumUnits);
+        _true(s.reserveLockDays == 365);
+        _true(s.liquidityLockDays == 365);
+        _true(s.liquidityTokenAmount == 2_000_000_000 ether);
+        _true(s.liquidityReserveUnits == 100);
+    }
+
+    function testDefaultThresholdIsThree() public view {
+        _true(harness.safeThreshold() == 3);
+    }
+
+    function testMainnetConfigUsesRealUsdtAndSameLimits() public {
+        vm.chainId(56);
+        DeployConfig.SystemParams memory s = harness.system();
+        _true(s.reserveAsset == 0x55d398326f99059fF775485246999027B3197955);
+        _true(s.reserveMinimumUnits == 500);
+        _true(harness.token().totalSupply <= 10_000_000_000 ether);
+    }
+
+    function testMainnetNeedsExplicitConfirmation() public {
+        vm.chainId(56);
+        vm.expectRevert(DeployConfig.MainnetNotConfirmed.selector);
+        harness.requireDeployableChain();
     }
 
     function testMissingOwnersFailWithClearError() public {
-        // The committed config has no owners until the project owner provides them.
+        // The committed config has no owners until the client provides them.
         vm.expectRevert(DeployConfig.NoSafeOwnersConfigured.selector);
         harness.safeOwners();
     }
 
-    function testRejectsConfigForAnotherChain() public {
-        vm.chainId(56);
-        vm.expectRevert(abi.encodeWithSelector(DeployConfig.ConfigChainMismatch.selector, 97, 56));
+    function testRejectsUnknownChain() public {
+        vm.chainId(1);
+        vm.expectRevert(abi.encodeWithSelector(DeployConfig.NoConfigForChain.selector, 1));
         harness.token();
     }
 
@@ -75,7 +107,7 @@ contract DeployConfigTest {
         harness.deployedAddress("UNSET_TEST_ADDRESS_VARIABLE", "safe-not-deployed");
     }
 
-    function _assertTrue(bool condition) private pure {
+    function _true(bool condition) private pure {
         require(condition, "assertion failed");
     }
 }

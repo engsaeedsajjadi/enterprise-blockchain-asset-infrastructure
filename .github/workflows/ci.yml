@@ -58,7 +58,7 @@ jobs:
           pip install slither-analyzer==0.11.6 crytic-compile==0.4.2
           rm -rf out cache
           forge build --build-info --skip test script
-          slither . --ignore-compile --filter-paths "node_modules" --fail-low
+          slither . --ignore-compile --filter-paths "node_modules|test/" --fail-low
 
       - name: Upload test reports
         if: always()
