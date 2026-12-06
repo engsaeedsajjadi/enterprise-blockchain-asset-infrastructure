@@ -88,6 +88,9 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: Monitor tests
+        run: npm run test:monitor
+
       # The health route needs DATABASE_URL at module load; no database is contacted during build.
       - name: Build
         run: npm run build

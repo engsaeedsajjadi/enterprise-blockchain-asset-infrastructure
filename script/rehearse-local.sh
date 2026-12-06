@@ -104,4 +104,61 @@ run_script "^  [A-Z]" script/DeploySystem.s.sol --private-key "$DEPLOYER_KEY" \
 echo "==> Verification"
 run_script "^  " script/VerifyContracts.s.sol
 
+if [ "${REHEARSE_MONITOR:-1}" = "1" ]; then
+  echo "==> Monitor: alerts for a treasury outflow and a large sell"
+  TELEGRAM_LOG="$OUT_DIR/telegram.log"
+  TELEGRAM_PORT="${REHEARSAL_TELEGRAM_PORT:-8765}"
+  # Stand-in for the Telegram Bot API that records each message body.
+  node -e "
+    const fs = require('fs');
+    require('http').createServer((req, res) => {
+      let body = '';
+      req.on('data', (c) => (body += c)).on('end', () => {
+        fs.appendFileSync('$TELEGRAM_LOG', body + '\n');
+        res.setHeader('content-type', 'application/json');
+        res.end('{\"ok\":true}');
+      });
+    }).listen($TELEGRAM_PORT, '127.0.0.1');
+  " &
+  TELEGRAM_PID=$!
+  trap 'kill "$ANVIL_PID" "$TELEGRAM_PID" 2>/dev/null || true' EXIT
+  sleep 0.5
+
+  run_monitor() {
+    RPC_URL="$RPC" CONFIRMATIONS=1 STATE_FILE="$OUT_DIR/monitor-state.json" \
+      TELEGRAM_BOT_TOKEN=rehearsal TELEGRAM_CHAT_ID=1 \
+      TELEGRAM_API_BASE="http://127.0.0.1:$TELEGRAM_PORT" \
+      npx tsx monitor/src/index.ts --once
+  }
+  run_monitor >/dev/null
+
+  TOKEN="$(node -p "require('./$OUT_DIR/97/system.json').token")"
+  USD="$(node -p "require('./$OUT_DIR/97/system.json').reserveAsset")"
+  TREASURY="$(node -p "require('./$OUT_DIR/97/safe-treasury.json').address")"
+  AMOUNT="20000000000000000000000000" # 20,000,000 tokens
+
+  # Local-only shortcut: impersonate the treasury Safe instead of collecting signatures.
+  cast rpc --rpc-url "$RPC" anvil_impersonateAccount "$TREASURY" >/dev/null
+  cast rpc --rpc-url "$RPC" anvil_setBalance "$TREASURY" 0xDE0B6B3A7640000 >/dev/null
+  cast send --rpc-url "$RPC" --unlocked --from "$TREASURY" "$TOKEN" \
+    'transfer(address,uint256)' "$DEPLOYER_ADDRESS" "$AMOUNT" >/dev/null
+  cast send --rpc-url "$RPC" --private-key "$DEPLOYER_KEY" "$TOKEN" \
+    'approve(address,uint256)' "$PANCAKE_ROUTER" "$AMOUNT" >/dev/null
+  cast send --rpc-url "$RPC" --private-key "$DEPLOYER_KEY" "$PANCAKE_ROUTER" \
+    'swapExactTokensForTokens(uint256,uint256,address[],address,uint256)' \
+    "$AMOUNT" 1 "[$TOKEN,$USD]" "$DEPLOYER_ADDRESS" 99999999999 >/dev/null
+  cast rpc --rpc-url "$RPC" anvil_mine 2 >/dev/null
+
+  run_monitor >/dev/null
+  for expected in "Daily status" "Tokens left the treasury" "Large sell into the pool"; do
+    if grep -q "$expected" "$TELEGRAM_LOG"; then
+      echo "  alert delivered: $expected"
+    else
+      echo "Missing alert: $expected" >&2
+      cat "$TELEGRAM_LOG" >&2
+      exit 1
+    fi
+  done
+fi
+
 echo "Rehearsal manifests: ${OUT_DIR}/97/"
