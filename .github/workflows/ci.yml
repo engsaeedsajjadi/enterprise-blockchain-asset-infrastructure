@@ -35,8 +35,12 @@ jobs:
       - name: Check formatting
         run: forge fmt --check
 
-      - name: Compile contracts
-        run: forge build --sizes
+      # EIP-170 size check applies to deployable contracts only; test and script contracts run
+      # inside Foundry and are never deployed on-chain.
+      - name: Compile contracts and check deployable sizes
+        run: |
+          forge build
+          forge build --sizes --skip test script
 
       - name: Run unit, fuzz and invariant tests
         run: forge test -vvv
@@ -58,7 +62,7 @@ jobs:
           pip install slither-analyzer==0.11.6 crytic-compile==0.4.2
           rm -rf out cache
           forge build --build-info --skip test script
-          slither . --ignore-compile --filter-paths "node_modules" --fail-low
+          slither . --ignore-compile --filter-paths "node_modules|test/" --fail-low
 
       - name: Upload test reports
         if: always()
@@ -87,6 +91,9 @@ jobs:
 
       - name: Lint
         run: npm run lint
+
+      - name: Monitor tests
+        run: npm run test:monitor
 
       # The health route needs DATABASE_URL at module load; no database is contacted during build.
       - name: Build

@@ -285,6 +285,7 @@ a { color: inherit; text-decoration: none; }
 .orbit-ring-b { inset: 13px; border-color: rgba(113,225,189,.2); transform: rotate(48deg) scaleY(.62); }
 .treasury-metrics { margin-bottom: 15px; }
 .safe-address-panel { padding: 21px; }
+.safe-address-panel + .safe-address-panel, .safe-address-panel + .metrics-grid { margin-top: 15px; }
 .safe-address-line { display: flex; align-items: center; gap: 9px; margin: 18px 0 11px; }
 .safe-address-line code { overflow: hidden; flex: 1; color: var(--text-secondary); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .safe-address-panel > .panel-description { margin-top: 8px; }

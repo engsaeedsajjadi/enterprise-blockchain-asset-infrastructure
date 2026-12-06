@@ -1,37 +1,37 @@
-# Security policy and internal review status
+# Security
 
-## Status and scope
+## Status
 
-This file is an internal security design record, not an independent audit. No independent auditor has reviewed or certified this release candidate. No contract has been deployed in the current delivery. Passing a compile or ordinary unit test is not proof of security.
+- Internal engineering review, automated tests and static analysis only. **No independent security audit has been performed.** Do not describe the system as audited.
+- Not yet deployed to BSC Testnet or Mainnet.
 
-## Security controls
+## Controls
 
-- OpenZeppelin Contracts 5.x implementations are imported, not copied.
-- Token is non-upgradeable, capped and has no arbitrary external calls.
-- `MINTER_ROLE` and `PAUSER_ROLE` are separate from the delayed, single-holder default-admin mechanism; production authorities are intended to be distinct Safe accounts with reviewed threshold governance.
-- Token holders can burn their own tokens; `burnFrom` consumes allowance. No privileged seizure/burn role is implemented.
-- Treasury assets are held by a Safe account whose threshold is enforced on-chain. The web application cannot withdraw from it or sign on its behalf.
-- Backend routes are read-only, validate network/address input, verify the RPC chain ID, avoid caching and never return RPC URLs.
-- Browser transactions are signed by an injected EIP-1193 wallet; private keys and seed phrases are never requested or transmitted. A native WalletConnect QR SDK is not bundled until its dependency tree passes a separate security review.
-- Mainnet writes are locked unless an operator explicitly enables them; this does not authorize deployment.
+| Risk | Control |
+| --- | --- |
+| Unauthorized minting, supply inflation | No mint function exists; `MAX_SUPPLY` checked in the constructor; invariant test over 128,000 random calls; `VerifyContracts` proves the deployed code equals the compiled code |
+| Hidden fees, honeypot, blacklist, pause | None exist; fuzz tests confirm recipients receive exactly the amount sent; trading through the AMM is tested |
+| Liquidity pulled ("rug pull") | LP tokens minted straight into `LiquidityLock`; no early release path; tested that the deployer holds no LP and that release before 365 days reverts |
+| Reserve withdrawn | `ReserveVault` has no owner and no early release; invariant test shows the reserve only grows before release |
+| Starting price set by someone else | `DeploySystem` refuses a pair that already has liquidity |
+| Treasury key compromise | 3-of-5 Safe; scripts and bot reject or alert on threshold below policy, modules, guards |
+| Tampered Safe or AMM contracts | Safe code hashes pinned; PancakeSwap router and factory addresses pinned per chain; mainnet reserve asset must be real USDT |
+| Accidental mainnet deployment | Scripts require `CONFIRM_MAINNET=I-UNDERSTAND-THIS-IS-MAINNET` on chain 56 |
+| Leaked keys | No keys in the repository or in environment variables; signers from hardware wallets or encrypted keystores; the bot never logs its Telegram token |
+| Lock release time typo | Vaults reject release times not in the future or more than 10 years ahead |
 
-## Threats to resolve before release
+## Static analysis
 
-| Finding / risk | Severity | Location | Abuse scenario | Mitigation and required verification |
-|---|---|---|---|---|
-| Default administrator compromise | Critical | `DEFAULT_ADMIN_ROLE` | Attacker grants itself mint/pause roles or removes the intended operators | Assign the role to a verified Safe; verify the on-chain Safe, threshold, owners and delayed admin-transfer configuration; test role grant/revoke and delayed transfer |
-| Minter Safe compromise / excessive issuance | High | `mint` | Threshold compromise issues supply up to the cap | Separate issuance Safe, owner-approved issuance policy, immutable cap, monitoring of `TokensMinted` and cap invariant; fuzz cap boundary |
-| Pause-key abuse or unavailable incident response | High | `PAUSER_ROLE` | Attacker freezes token operations or no authorized signer can respond | Dedicated Safe, documented incident and unpause process, signer availability exercise; test authorized/unauthorized pause |
-| Wrong/malicious RPC or contract address | High | Runtime environment and dashboard | False state is displayed or wallet signs against a counterfeit token | Chain-ID check, independently verify addresses/source on BscScan and a second RPC; environment review and release manifest |
-| Safe deployment/version mismatch | High | Treasury | Funds sent to an address not governed by the expected Safe implementation | Confirm network support, Safe singleton/factory version, bytecode and owners/threshold via official Safe tooling before funding; no assumption from UI availability |
-| Incomplete event window | Medium | `/api/v1/dashboard` | An operator mistakes recent logs for full transaction history | UI labels bounded block lookback; production analytics requires a reorg-aware indexer and independent reconciliation |
-| Web wallet / user error | Medium | Browser | Wrong network, recipient or amount is signed | Display target chain, recipient and amount; wallet confirmation; receipt-based status; test wrong-chain and rejected-signature paths |
-| Supply definition ambiguity | Medium | Token/UI | Treasury holdings are misreported as circulating supply | Do not label circulating supply until owner approves a formula and required addresses/indexing |
+Slither 0.11.6 with `--fail-low` runs in CI on every pull request: 0 findings. Intentional patterns (time comparisons in the locks, "nothing to send" guards, logging) are suppressed in place with the reason written next to them.
 
-## Validation required
+## Known limitations
 
-Before any production release: pinned dependency/compiler review; Foundry unit, fuzz and invariant suites; Slither and Solidity lint; reproducible build; manual review of constructor/role paths, Safe custody, RPC and transaction UI; independent third-party audit; remediation/retest evidence; testnet deployment and real transaction verification; mainnet change approval and key ceremony. Record tool versions, commit, findings, severity, proof of fix and test result. Do not describe internal checks as an audit.
+- **Thin liquidity.** A pool with little USDT has a price that moves sharply with small trades. The pool price says nothing about the reserve; the reserve report is the only on-chain statement of backing.
+- **Reserve vs supply.** 500 USDT against 10,000,000,000 tokens is 0.00000005 USDT per token. Any material that values the token above what the reserve covers must say so plainly.
+- **Owner keys on one machine.** `deploy-testnet.sh` creates all five owner keys on one computer. Acceptable for a testnet trial only.
+- **External dependencies.** Safe, PancakeSwap and USDT are third-party contracts; their risks are outside this code.
+- The bot is only as available as its host and RPC; it alerts after 5 consecutive failed rounds.
 
 ## Reporting
 
-Do not place exploit details or secrets in public issues. Production maintainers should create a private security contact and response SLA before testnet funding. Revoke or rotate compromised Safe owners/roles through their on-chain governance procedures; never ask users for seed phrases.
+Report suspected vulnerabilities privately to the repository owner. Do not open a public issue for an unpatched vulnerability.

@@ -1,51 +1,43 @@
-# Atlas — Digital Asset Infrastructure
+# DOLR Digital Asset Infrastructure
 
-A Next.js operations console and Solidity release candidate for a capped ERC-20 on BNB Smart Chain. The chain is the authority for token balances, supply, roles and treasury custody. The dashboard reads from configured RPC endpoints; wallet writes are signed by the connected wallet. Treasury transfers are executed by a Safe smart account, not by a custom multisig contract.
+A reserve-backed BEP-20 token system on BNB Smart Chain, built to the client's requirements (see [`CLIENT_REQUIREMENTS.md`](./CLIENT_REQUIREMENTS.md)).
 
-> **Safety status:** This repository does not contain a deployed token or treasury, and has not been independently audited. No mainnet deployment or real-asset action has been performed. Do not use for production custody or issuance before owner decisions, testnet validation, independent security review and explicit release approval.
+| Part | What it is |
+| --- | --- |
+| `FixedSupplyToken` | BEP-20, 18 decimals, whole supply created once at deployment, hard limit 10,000,000,000. No mint, burn, transfer fee, pause, blacklist, owner or admin. Not upgradeable. |
+| Treasury Safe | Official Safe v1.4.1 multisig, **3-of-5** by default. Holds the tokens not placed in the pool. |
+| `ReserveVault` | Holds the USDT reserve (minimum 500), locked for 12 months by default. No owner. Reports reserve, minimum and exact backing per token on-chain. |
+| PancakeSwap V2 pool | DOLR/USDT pair created by the deployment script. |
+| `LiquidityLock` | Receives the pool's LP tokens directly from `addLiquidity` and locks them for 12 months. No owner. |
+| Monitoring bot | `monitor/`: watches the chain and sends Telegram alerts. |
+| Dashboard | Next.js app: supply, reserve report, locks, treasury, Trust Wallet/MetaMask send and receive. |
 
-## Current state
+Nothing has been deployed to a public network yet, and no independent security audit has been performed.
 
-- Phase 0 requirements and Phase 1 architecture are in [`REQUIREMENTS.md`](./REQUIREMENTS.md) and [`ARCHITECTURE.md`](./ARCHITECTURE.md).
-- The web console supports BSC testnet/mainnet configuration, on-chain reads, an injected wallet, transaction status, and an honest unconfigured state.
-- `contracts/token/DigitalAssetToken.sol` is a non-upgradeable OpenZeppelin ERC-20 candidate with an immutable cap, RBAC, delayed default admin, pause and holder/allowance burn.
-- Safe is the treasury address. This repository intentionally does not implement custom multisig or a second withdrawal controller.
-- Deployment/testnet work is not represented as complete until real transactions and explorer verification are recorded in a release manifest.
-
-## Run the web application
-
-```bash
-npm install
-cp .env.example .env.local
-# Set DATABASE_URL for the template health check. Set BSC_TESTNET_RPC_URL and
-# contract/Safe addresses only when you have real, verified testnet deployments.
-npm run dev
-```
-
-The dashboard defaults to BSC Testnet. Without configured chain settings, metrics are deliberately shown as unavailable rather than populated with sample values. Injected EIP-1193 wallets (including wallet-browser and externally provided WalletConnect-compatible providers) work without additional credentials. Native WalletConnect QR pairing is intentionally not bundled until its provider dependency passes a separate security review. See [`API_DOCUMENTATION.md`](./API_DOCUMENTATION.md) and [`NETWORKS.md`](./NETWORKS.md) for server-side configuration.
-
-## Contract development
-
-The repository includes a Foundry configuration and tests. OpenZeppelin is installed from npm (see `remappings.txt`). Install Foundry, then run:
+## Quick start
 
 ```bash
 npm ci
-forge build
-forge test -vvv
+forge build && forge test          # 71 Solidity tests (unit, fuzz, invariant, integration)
+npm run test:monitor               # 20 monitoring-bot tests
+script/rehearse-local.sh           # full deployment + bot on a local chain, no wallet needed
 ```
 
-Deployment uses `script/DeployTreasury.s.sol` (Safe accounts), `script/DeployToken.s.sol` and the read-only `script/VerifyContracts.s.sol`, with settings in `config/bsc-testnet.json` (placeholder defaults until the owner decides). To see the whole flow without a wallet, run `script/rehearse-local.sh`; to deploy to BSC Testnet from your own computer in one command, run `script/deploy-testnet.sh`. See [`DEPLOYMENT.md`](./DEPLOYMENT.md).
+Deploy to BSC Testnet from your own computer: `script/deploy-testnet.sh` (see [`DEPLOYMENT.md`](./DEPLOYMENT.md)). Settings live in `config/bsc-testnet.json` and `config/bsc-mainnet.json`.
 
-Pin the OpenZeppelin release to the version declared in `package.json` and lockfile before a release; preserve the generated dependency lock and compiler settings. Do not deploy until [`SECURITY.md`](./SECURITY.md), [`DEPLOYMENT.md`](./DEPLOYMENT.md), and [`TESTING.md`](./TESTING.md) gates are satisfied.
+Dashboard: `npm run dev` with `BSC_TESTNET_RPC_URL` set; contract addresses are read from `deployments/97/` automatically. Monitoring bot: `RPC_URL=… TELEGRAM_BOT_TOKEN=… TELEGRAM_CHAT_ID=… npm run monitor` (see [`OPERATIONS_GUIDE.md`](./OPERATIONS_GUIDE.md)).
 
-## Documentation map
+## Documents
 
-- [Requirements](./REQUIREMENTS.md) · [Architecture](./ARCHITECTURE.md)
-- [Security](./SECURITY.md) · [Token](./TOKEN_SPECIFICATION.md) · [Treasury](./TREASURY_SPECIFICATION.md)
-- [Access control](./ACCESS_CONTROL.md) · [Networks](./NETWORKS.md) · [Deployment](./DEPLOYMENT.md)
-- [Testing](./TESTING.md) · [API](./API_DOCUMENTATION.md) · [Operations](./OPERATIONS_GUIDE.md)
-- [Troubleshooting](./TROUBLESHOOTING.md) · [Changelog](./CHANGELOG.md)
+[`ARCHITECTURE.md`](./ARCHITECTURE.md) · [`TOKEN_SPECIFICATION.md`](./TOKEN_SPECIFICATION.md) · [`TREASURY_SPECIFICATION.md`](./TREASURY_SPECIFICATION.md) · [`ACCESS_CONTROL.md`](./ACCESS_CONTROL.md) · [`SECURITY.md`](./SECURITY.md) · [`DEPLOYMENT.md`](./DEPLOYMENT.md) · [`TESTING.md`](./TESTING.md) · [`NETWORKS.md`](./NETWORKS.md) · [`API_DOCUMENTATION.md`](./API_DOCUMENTATION.md) · [`OPERATIONS_GUIDE.md`](./OPERATIONS_GUIDE.md) · [`TROUBLESHOOTING.md`](./TROUBLESHOOTING.md) · [`CHANGELOG.md`](./CHANGELOG.md) · [`REQUIREMENTS.md`](./REQUIREMENTS.md)
 
-## Mainnet policy
+## Repository layout
 
-Mainnet writes are denied by default. `ALLOW_MAINNET_WRITES=true` is an explicit application operator gate, not a project-owner authorization and not a deployment command. Production deployment requires a separate approved change, verified Safe signers/threshold, release evidence and written owner approval. No private key belongs in this repository or any browser variable.
+```
+contracts/token/FixedSupplyToken.sol      contracts/locks/{TimeLockedVault,ReserveVault,LiquidityLock}.sol
+contracts/interfaces/{ISafe,IPancakeV2}.sol   contracts/libraries/{SafeV141,BscAddresses}.sol
+script/DeployTreasury.s.sol  script/DeploySystem.s.sol  script/VerifyContracts.s.sol
+script/deploy-testnet.sh     script/rehearse-local.sh   script/utils/
+test/unit  test/invariant  test/integration  test/fixtures (official Safe and Uniswap-V2 bytecode)
+monitor/   src/ (dashboard)   config/   deployments/   .github/workflows/ci.yml
+```

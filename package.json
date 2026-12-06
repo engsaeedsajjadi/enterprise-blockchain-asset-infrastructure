@@ -1,12 +1,14 @@
 {
-  "name": "nextjs-postgresql-template",
+  "name": "dolr-digital-asset-infrastructure",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && tsc -p monitor --noEmit",
+    "monitor": "tsx monitor/src/index.ts",
+    "test:monitor": "node --import tsx --test monitor/test/*.test.ts"
   },
   "dependencies": {
     "@openzeppelin/contracts": "^5.6.1",
@@ -29,6 +31,7 @@
     "eslint-config-next": "16.4.6",
     "postcss": "8.5.23",
     "tailwindcss": "4.1.17",
+    "tsx": "4.23.15",
     "typescript": "5.9.3"
   }
 }

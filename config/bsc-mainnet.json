@@ -1,0 +1,24 @@
+{
+  "_comment": "BSC MAINNET deployment settings. Every value must be confirmed by the client before use. Deploying requires CONFIRM_MAINNET=I-UNDERSTAND-THIS-IS-MAINNET and real funds. reserveAsset is Tether USD (BSC-USD).",
+  "chainId": 56,
+  "token": {
+    "name": "DOLR",
+    "symbol": "DOLR",
+    "totalSupplyTokens": 10000000000
+  },
+  "safes": {
+    "threshold": 3,
+    "owners": []
+  },
+  "reserveAsset": "0x55d398326f99059fF775485246999027B3197955",
+  "reserve": {
+    "minimumUnits": 500,
+    "depositUnits": 500,
+    "lockDays": 365
+  },
+  "liquidity": {
+    "tokenAmountTokens": 2000000000,
+    "reserveAssetAmountUnits": 100,
+    "lockDays": 365
+  }
+}
