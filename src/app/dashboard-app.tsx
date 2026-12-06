@@ -6,10 +6,8 @@ import {
   formatUnits,
   getAddress,
   isAddress,
-  keccak256,
   parseAbi,
   parseUnits,
-  stringToHex,
 } from "viem";
 import type { DashboardData, NetworkKey, NetworkSummary, TransferLog } from "@/lib/dashboard-types";
 
@@ -26,37 +24,28 @@ declare global {
   }
 }
 
-type Section = "overview" | "token" | "treasury" | "activity" | "multisig" | "access" | "networks";
+type Section = "overview" | "token" | "treasury" | "liquidity" | "activity" | "multisig" | "networks";
 type Theme = "dark" | "light";
 type WalletKind = "injected" | null;
-type ActionKind = "transfer" | "mint" | "burn" | "approve" | "pause" | "unpause" | "grant" | "revoke";
+type ActionKind = "transfer" | "approve" | "receive";
 type ActionState = "idle" | "submitting" | "pending" | "success" | "error";
 type ActionResult = { state: ActionState; message: string; hash?: string };
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
-const roleLabels = {
-  DEFAULT_ADMIN_ROLE: "Default administrator",
-  MINTER_ROLE: "Minter",
-  PAUSER_ROLE: "Emergency pauser",
-} as const;
 const tokenWriteAbi = parseAbi([
   "function transfer(address to, uint256 value) returns (bool)",
   "function approve(address spender, uint256 value) returns (bool)",
-  "function mint(address to, uint256 amount)",
-  "function burn(uint256 value)",
-  "function pause()",
-  "function unpause()",
-  "function grantRole(bytes32 role, address account)",
-  "function revokeRole(bytes32 role, address account)",
 ]);
+/** Trust Wallet's coin id for BNB Smart Chain, used by its open_url deep link. */
+const TRUST_WALLET_BSC_COIN_ID = "20000714";
 
 const sections: { id: Section; label: string; icon: string; group: string }[] = [
   { id: "overview", label: "Overview", icon: "overview", group: "Workspace" },
   { id: "token", label: "Token", icon: "token", group: "Workspace" },
-  { id: "treasury", label: "Treasury", icon: "treasury", group: "Workspace" },
+  { id: "treasury", label: "Treasury & reserve", icon: "treasury", group: "Workspace" },
+  { id: "liquidity", label: "Liquidity & locks", icon: "lock", group: "Workspace" },
   { id: "activity", label: "Activity", icon: "activity", group: "Workspace" },
   { id: "multisig", label: "Multisig", icon: "multisig", group: "Control plane" },
-  { id: "access", label: "Access control", icon: "access", group: "Control plane" },
   { id: "networks", label: "Networks", icon: "network", group: "Control plane" },
 ];
 
@@ -67,6 +56,7 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
     treasury: <><path d="M3 9.5 12 4l9 5.5" /><path d="M5 10v8m4-8v8m6-8v8m4-8v8M3.5 20h17" /><path d="M2.5 9.5h19" /></>,
     activity: <><path d="M3 12h4l2.5-6 5 12 2.5-6h4" /><path d="M4 4.5h16" /></>,
     multisig: <><rect x="4" y="10" width="16" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3" /></>,
+    lock: <><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /><circle cx="12" cy="16" r="1.3" /></>,
     access: <><circle cx="9" cy="8" r="3.5" /><path d="M2.8 20c.5-3.1 2.7-5 6.2-5 1.3 0 2.4.3 3.3.8M16 14.5l1.5 1.5 3.5-3.5" /></>,
     network: <><circle cx="12" cy="12" r="8.5" /><path d="M3.8 12h16.4M12 3.5c2.2 2.3 3.2 5.1 3.2 8.5s-1 6.2-3.2 8.5c-2.2-2.3-3.2-5.1-3.2-8.5s1-6.2 3.2-8.5Z" /></>,
     wallet: <><rect x="3" y="5" width="18" height="15" rx="3" /><path d="M3 9h18m-5 4h2" /><path d="M6 5V4a2 2 0 0 1 2-2h9" /></>,
@@ -120,6 +110,18 @@ function formatAmount(raw: string | null | undefined, decimals = 18, precision =
   } catch {
     return "—";
   }
+}
+
+function formatDate(unixSeconds: string | null | undefined) {
+  if (!unixSeconds) return "—";
+  return new Date(Number(unixSeconds) * 1000).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
+}
+
+function daysLeft(release: string | null | undefined, now: string | null | undefined) {
+  if (!release || !now) return "—";
+  const seconds = Number(release) - Number(now);
+  if (seconds <= 0) return "Unlocked";
+  return `${Math.ceil(seconds / 86_400).toLocaleString("en-US")} days left`;
 }
 
 function shortAddress(value: string, left = 6, right = 4) {
@@ -206,9 +208,10 @@ function TransferTable({
         </thead>
         <tbody>
           {items.map((item, index) => {
+            // The only transfers from the zero address are the one-time issuance at deployment.
             const isMint = item.from.toLowerCase() === ZERO_ADDRESS;
             const isBurn = item.to.toLowerCase() === ZERO_ADDRESS;
-            const label = isMint ? "Mint" : isBurn ? "Burn" : "Transfer";
+            const label = isMint ? "Issuance" : isBurn ? "Burn" : "Transfer";
             const party = isMint ? item.to : isBurn ? item.from : item.to;
             return (
               <tr key={`${item.transactionHash}-${index}`}>
@@ -216,7 +219,7 @@ function TransferTable({
                 <td>
                   <div className="address-stack">
                     <span className="address-main">{shortAddress(party)}</span>
-                    <span className="address-caption">{isMint ? "Issued to" : isBurn ? "Burned from" : `From ${shortAddress(item.from, 4, 3)}`}</span>
+                    <span className="address-caption">{isMint ? "Initial issuance at deployment" : isBurn ? "Burned from" : `From ${shortAddress(item.from, 4, 3)}`}</span>
                   </div>
                 </td>
                 <td className="amount-cell">{formatAmount(item.value, decimals)} <span>{symbol}</span></td>
@@ -262,7 +265,7 @@ export function DashboardApp() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [theme, setTheme] = useState<Theme>("dark");
   const [actionKind, setActionKind] = useState<ActionKind | null>(null);
-  const [actionForm, setActionForm] = useState({ target: "", amount: "", role: "MINTER_ROLE" });
+  const [actionForm, setActionForm] = useState({ target: "", amount: "" });
   const [actionResult, setActionResult] = useState<ActionResult>({ state: "idle", message: "" });
   const [toast, setToast] = useState<string | null>(null);
   const activeProvider = useRef<WalletProvider | null>(null);
@@ -377,7 +380,6 @@ export function DashboardApp() {
     dashboard.status === "ready" &&
     !mainnetLocked,
   );
-  const walletRoles = dashboard?.token?.wallet;
   const pageTitle = sections.find((item) => item.id === activeSection)?.label ?? "Overview";
 
   const notify = (message: string) => setToast(message);
@@ -442,7 +444,7 @@ export function DashboardApp() {
 
   function openAction(kind: ActionKind) {
     setActionKind(kind);
-    setActionForm({ target: "", amount: "", role: "MINTER_ROLE" });
+    setActionForm({ target: "", amount: "" });
     setActionResult({ state: "idle", message: "" });
   }
 
@@ -505,29 +507,11 @@ export function DashboardApp() {
         case "transfer":
           data = encodeFunctionData({ abi: tokenWriteAbi, functionName: "transfer", args: [target(), amount()] });
           break;
-        case "mint":
-          data = encodeFunctionData({ abi: tokenWriteAbi, functionName: "mint", args: [target(), amount()] });
-          break;
-        case "burn":
-          data = encodeFunctionData({ abi: tokenWriteAbi, functionName: "burn", args: [amount()] });
-          break;
         case "approve":
           data = encodeFunctionData({ abi: tokenWriteAbi, functionName: "approve", args: [target(), amount()] });
           break;
-        case "pause":
-          data = encodeFunctionData({ abi: tokenWriteAbi, functionName: "pause" });
-          break;
-        case "unpause":
-          data = encodeFunctionData({ abi: tokenWriteAbi, functionName: "unpause" });
-          break;
-        case "grant":
-        case "revoke": {
-          const role = keccak256(stringToHex(actionForm.role));
-          data = actionKind === "grant"
-            ? encodeFunctionData({ abi: tokenWriteAbi, functionName: "grantRole", args: [role, target()] })
-            : encodeFunctionData({ abi: tokenWriteAbi, functionName: "revokeRole", args: [role, target()] });
-          break;
-        }
+        default:
+          throw new Error("This action does not send a transaction.");
       }
 
       const hash = await provider.request({
@@ -568,7 +552,36 @@ export function DashboardApp() {
     }
   }
 
+  /** Adds the token to the connected wallet (EIP-747), e.g. MetaMask or Trust Wallet. */
+  async function addTokenToWallet() {
+    const provider = activeProvider.current;
+    const current = dashboard?.token;
+    if (!provider || !current) {
+      notify("Connect a wallet on the selected network first.");
+      return;
+    }
+    try {
+      await provider.request({
+        method: "wallet_watchAsset",
+        params: { type: "ERC20", options: { address: current.address, symbol: current.symbol.slice(0, 11), decimals: current.decimals } },
+      });
+      notify(`${current.symbol} added to the wallet's token list`);
+    } catch (error) {
+      notify(errorText(error));
+    }
+  }
+
+  /** Opens this dashboard inside Trust Wallet's built-in browser on BNB Smart Chain. */
+  function trustWalletLink() {
+    if (typeof window === "undefined") return "https://link.trustwallet.com";
+    const url = encodeURIComponent(window.location.href);
+    return `https://link.trustwallet.com/open_url?coin_id=${TRUST_WALLET_BSC_COIN_ID}&url=${url}`;
+  }
+
   const token = dashboard?.token;
+  const reserve = dashboard?.reserve;
+  const liquidity = dashboard?.liquidity;
+  const chainTime = dashboard?.chainTime;
   const tokenSymbol = token?.symbol ?? "TOKEN";
   const decimals = token?.decimals ?? 18;
   const supplyPercent = token && BigInt(token.maxSupply) > BigInt(0)
@@ -585,7 +598,7 @@ export function DashboardApp() {
       <div className={`config-notice ${dashboard?.status === "chain-mismatch" ? "notice-danger" : ""}`}>
         <div className="notice-symbol"><Icon name={dashboard?.status === "chain-mismatch" ? "alert" : "settings"} size={19} /></div>
         <div className="notice-copy">
-          <strong>{dashboard?.status === "chain-mismatch" ? "RPC network does not match" : "Live contract data is not configured"}</strong>
+          <strong>{dashboard?.status === "chain-mismatch" ? "RPC network does not match" : dashboard?.status === "degraded" ? "Some contract data could not be read" : "Live contract data is not configured"}</strong>
           <p>{description}</p>
           <div className="config-chips"><code>{rpcName}</code><code>{tokenName}</code></div>
         </div>
@@ -602,26 +615,26 @@ export function DashboardApp() {
       <>
         {renderConfigNotice()}
         <section className="metrics-grid" aria-label="On-chain metrics">
-          <MetricCard label="Total supply" value={token ? `${formatAmount(token.totalSupply, decimals)} ${tokenSymbol}` : "—"} detail={token ? "Current outstanding supply" : "Awaiting contract config"} icon="token" accent="accent-mint" />
-          <MetricCard label="Maximum supply" value={token ? `${formatAmount(token.maxSupply, decimals)} ${tokenSymbol}` : "—"} detail={token ? "Immutable contract cap" : "No deployed cap to read"} icon="shield" accent="accent-violet" />
-          <MetricCard label="Lifetime burned" value={token ? `${formatAmount(token.totalBurned, decimals)} ${tokenSymbol}` : "—"} detail={token ? "Cumulative on-chain counter" : "Source unavailable"} icon="burn" accent="accent-orange" />
-          <MetricCard label="Treasury balance" value={dashboard?.treasury ? `${formatAmount(dashboard.treasury.tokenBalance, decimals)} ${tokenSymbol}` : "—"} detail={dashboard?.treasury ? "Held directly by Safe" : "Safe address not configured"} icon="treasury" accent="accent-blue" />
+          <MetricCard label="Total supply" value={token ? `${formatAmount(token.totalSupply, decimals)} ${tokenSymbol}` : "—"} detail={token ? "Fixed forever · no mint, no burn" : "Awaiting contract config"} icon="token" accent="accent-mint" />
+          <MetricCard label="Locked reserve" value={reserve ? `${formatAmount(reserve.balance, reserve.assetDecimals, 2)} ${reserve.assetSymbol}` : "—"} detail={reserve ? `${reserve.meetsMinimum ? "Meets" : "Below"} the ${formatAmount(reserve.minimum, reserve.assetDecimals, 2)} minimum · ${daysLeft(reserve.releaseTime, chainTime)}` : "Reserve vault not configured"} icon="shield" accent="accent-violet" />
+          <MetricCard label="Backing per token" value={reserve ? `${formatAmount(reserve.backingPerToken, reserve.assetDecimals, 12)} ${reserve.assetSymbol}` : "—"} detail={reserve ? "Locked reserve ÷ total supply" : "Reserve vault not configured"} icon="treasury" accent="accent-orange" />
+          <MetricCard label="Liquidity locked" value={liquidity ? `${(liquidity.lockedShareBps / 100).toFixed(2)}%` : "—"} detail={liquidity ? `LP tokens · ${daysLeft(liquidity.releaseTime, chainTime)}` : "Liquidity lock not configured"} icon="lock" accent="accent-blue" />
         </section>
 
         <section className="overview-grid">
           <article className="panel supply-panel">
             <div className="supply-content">
-              <div className="eyebrow"><span className="eyebrow-pulse" />Supply control</div>
+              <div className="eyebrow"><span className="eyebrow-pulse" />Fixed supply</div>
               <h2>{token?.name ?? "Token infrastructure"}</h2>
-              <p className="panel-description">{token ? `Live supply accounting for ${token.symbol} on ${dashboard?.network.name}.` : "Configure a deployed contract to inspect issuance, maximum supply and burn activity."}</p>
+              <p className="panel-description">{token ? `${token.symbol} on ${dashboard?.network.name}: the whole supply was created once at deployment. The contract has no mint, burn, fee, pause or owner.` : "Configure a deployed contract to inspect its fixed supply."}</p>
               {token ? (
                 <div className="supply-progress-wrap">
-                  <div className="supply-progress-labels"><span>Cap utilization</span><strong>{supplyPercent?.toFixed(2)}%</strong></div>
+                  <div className="supply-progress-labels"><span>Of the 10 billion limit</span><strong>{supplyPercent?.toFixed(2)}%</strong></div>
                   <div className="progress-track"><span style={{ width: `${supplyPercent ?? 0}%` }} /></div>
-                  <div className="supply-progress-foot"><span>{formatAmount(token.totalSupply, decimals)} {token.symbol} issued</span><span>{formatAmount(token.maxSupply, decimals)} cap</span></div>
+                  <div className="supply-progress-foot"><span>{formatAmount(token.totalSupply, decimals)} {token.symbol} in existence</span><span>{formatAmount(token.maxSupply, decimals)} hard limit</span></div>
                 </div>
               ) : (
-                <div className="supply-progress-wrap"><div className="supply-progress-labels"><span>Cap utilization</span><strong>Unavailable</strong></div><div className="progress-track progress-track-empty"><span /></div><div className="supply-progress-foot"><span>No chain values are fabricated</span></div></div>
+                <div className="supply-progress-wrap"><div className="supply-progress-labels"><span>Of the 10 billion limit</span><strong>Unavailable</strong></div><div className="progress-track progress-track-empty"><span /></div><div className="supply-progress-foot"><span>No chain values are fabricated</span></div></div>
               )}
               <div className="supply-card-footer">
                 {token ? <button className="inline-address" onClick={() => void copyAddress(token.address)}><span className="address-indicator" />{shortAddress(token.address)}<Icon name="copy" size={13} /></button> : <span className="muted-label">BSC Testnet-first release</span>}
@@ -630,11 +643,11 @@ export function DashboardApp() {
             </div>
             <div className="supply-ring-area">
               <div className="supply-ring">
-                <svg viewBox="0 0 100 100" role="img" aria-label={supplyPercent === null ? "Supply cap unavailable" : `${supplyPercent.toFixed(2)} percent of cap used`}>
+                <svg viewBox="0 0 100 100" role="img" aria-label={supplyPercent === null ? "Supply limit unavailable" : `${supplyPercent.toFixed(2)} percent of the 10 billion limit`}>
                   <circle className="ring-bg" cx="50" cy="50" r="43" />
                   <circle className="ring-progress" cx="50" cy="50" r="43" style={{ strokeDasharray: circumference, strokeDashoffset: token ? offset : circumference }} />
                 </svg>
-                <div className="ring-center"><strong>{supplyPercent === null ? "—" : `${supplyPercent.toFixed(1)}%`}</strong><span>OF CAP</span></div>
+                <div className="ring-center"><strong>{supplyPercent === null ? "—" : `${supplyPercent.toFixed(1)}%`}</strong><span>OF LIMIT</span></div>
               </div>
               <div className="ring-caption">{token ? "On-chain ratio" : "Waiting for data"}</div>
             </div>
@@ -677,47 +690,49 @@ export function DashboardApp() {
         {renderConfigNotice()}
         <div className="token-page-grid">
           <section className="panel token-controls">
-            <PanelTitle eyebrow="Contract interactions" title="Token operations" action={<span className="status-tag tag-muted"><Icon name="wallet" size={13} /> Wallet-signed</span>} />
-            <p className="panel-description">Transactions are sent from your connected wallet directly to the contract. Role checks and the supply cap are enforced on-chain.</p>
-            {!walletAddress ? <div className="inline-warning"><Icon name="wallet" size={16} />Connect a wallet to prepare transactions.</div> : !connectedToSelected ? <div className="inline-warning warning-danger"><Icon name="alert" size={16} />Connected wallet is on a different chain.<button onClick={() => void switchWalletNetwork()}>Switch network</button></div> : mainnetLocked ? <div className="inline-warning warning-danger"><Icon name="shield" size={16} />Mainnet writes are locked by server policy.</div> : null}
+            <PanelTitle eyebrow="Your wallet" title="Send, receive and add" action={<span className="status-tag tag-muted"><Icon name="wallet" size={13} /> Wallet-signed</span>} />
+            <p className="panel-description">Transfers go from your connected wallet straight to the token contract. The token charges no fee: the recipient gets exactly the amount sent.</p>
+            {!walletAddress ? <div className="inline-warning"><Icon name="wallet" size={16} />Connect MetaMask, Trust Wallet or another BNB Smart Chain wallet.</div> : !connectedToSelected ? <div className="inline-warning warning-danger"><Icon name="alert" size={16} />Connected wallet is on a different chain.<button onClick={() => void switchWalletNetwork()}>Switch network</button></div> : mainnetLocked ? <div className="inline-warning warning-danger"><Icon name="shield" size={16} />Mainnet writes are locked by server policy.</div> : null}
             <div className="operation-grid">
               <button className="operation-tile" onClick={() => openAction("transfer")} disabled={!canSign}>
-                <span className="operation-icon operation-mint"><Icon name="send" /></span><span><strong>Transfer</strong><small>Send tokens to an address</small></span><Icon name="arrow" size={15} />
+                <span className="operation-icon operation-mint"><Icon name="send" /></span><span><strong>Send</strong><small>Transfer tokens to an address</small></span><Icon name="arrow" size={15} />
+              </button>
+              <button className="operation-tile" onClick={() => openAction("receive")} disabled={!walletAddress}>
+                <span className="operation-icon operation-blue"><Icon name="receive" /></span><span><strong>Receive</strong><small>Show your address to the sender</small></span><Icon name="arrow" size={15} />
               </button>
               <button className="operation-tile" onClick={() => openAction("approve")} disabled={!canSign}>
-                <span className="operation-icon operation-blue"><Icon name="access" /></span><span><strong>Approve</strong><small>Set a spender allowance</small></span><Icon name="arrow" size={15} />
+                <span className="operation-icon operation-violet"><Icon name="access" /></span><span><strong>Approve</strong><small>Set a spender allowance</small></span><Icon name="arrow" size={15} />
               </button>
-              <button className="operation-tile" onClick={() => openAction("mint")} disabled={!canSign || !walletRoles?.isMinter}>
-                <span className="operation-icon operation-violet"><Icon name="mint" /></span><span><strong>Mint tokens</strong><small>{walletRoles?.isMinter ? "Minter role verified on-chain" : "Requires MINTER_ROLE"}</small></span><Icon name="arrow" size={15} />
+              <button className="operation-tile" onClick={() => void addTokenToWallet()} disabled={!walletAddress || !token}>
+                <span className="operation-icon operation-orange"><Icon name="token" /></span><span><strong>Add to wallet</strong><small>Show {tokenSymbol} in your token list</small></span><Icon name="arrow" size={15} />
               </button>
-              <button className="operation-tile" onClick={() => openAction("burn")} disabled={!canSign}>
-                <span className="operation-icon operation-orange"><Icon name="burn" /></span><span><strong>Burn own tokens</strong><small>Burn from connected balance</small></span><Icon name="arrow" size={15} />
-              </button>
-              <button className="operation-tile operation-wide" onClick={() => openAction(token?.paused ? "unpause" : "pause")} disabled={!canSign || !walletRoles?.isPauser}>
-                <span className={`operation-icon ${token?.paused ? "operation-mint" : "operation-slate"}`}><Icon name={token?.paused ? "play" : "pause"} /></span><span><strong>{token?.paused ? "Unpause transfers" : "Emergency pause"}</strong><small>{walletRoles?.isPauser ? "PAUSER_ROLE verified on-chain" : "Requires PAUSER_ROLE"}</small></span><span className={`pause-state ${token?.paused ? "paused" : ""}`}><i />{token?.paused ? "Paused" : "Active"}</span>
-              </button>
+              <a className="operation-tile operation-wide" href={trustWalletLink()} target="_blank" rel="noreferrer">
+                <span className="operation-icon operation-slate"><Icon name="wallet" /></span><span><strong>Open in Trust Wallet</strong><small>On your phone: opens this page in Trust Wallet&apos;s browser on BNB Smart Chain</small></span><Icon name="external" size={15} />
+              </a>
             </div>
-            {!canSign && !mainnetLocked && dashboard?.token ? <p className="operation-footnote">Connect an account on the selected network. Contract permissions are checked again by the chain.</p> : null}
           </section>
 
           <section className="panel token-account-panel">
-            <PanelTitle eyebrow="Supply controls" title="Supply accounting" />
+            <PanelTitle eyebrow="Contract facts" title="Token information" />
             <div className="account-balance-card">
               <span className="account-label">Connected account balance</span>
               <strong>{token?.wallet ? `${formatAmount(token.wallet.balance, decimals)} ${token.symbol}` : "—"}</strong>
               <span>{walletAddress ? shortAddress(walletAddress) : "Connect a wallet to read balance"}</span>
             </div>
             <div className="account-rows">
-              <div><span>Current supply</span><strong>{token ? `${formatAmount(token.totalSupply, decimals)} ${token.symbol}` : "—"}</strong></div>
-              <div><span>Lifetime minted</span><strong>{token ? `${formatAmount(token.totalMinted, decimals)} ${token.symbol}` : "—"}</strong></div>
-              <div><span>Cumulative burned</span><strong>{token ? `${formatAmount(token.totalBurned, decimals)} ${token.symbol}` : "—"}</strong></div>
-              <div><span>Maximum supply</span><strong>{token ? `${formatAmount(token.maxSupply, decimals)} ${token.symbol}` : "—"}</strong></div>
-              <div><span>Circulating supply</span><strong className="value-muted">Not defined</strong></div>
+              <div><span>Name / symbol</span><strong>{token ? `${token.name} / ${token.symbol}` : "—"}</strong></div>
+              <div><span>Standard</span><strong>BEP-20 · {decimals} decimals</strong></div>
+              <div><span>Total supply (fixed)</span><strong>{token ? `${formatAmount(token.totalSupply, decimals)} ${token.symbol}` : "—"}</strong></div>
+              <div><span>Hard limit</span><strong>{token ? `${formatAmount(token.maxSupply, decimals)} ${token.symbol}` : "—"}</strong></div>
+              <div><span>Mint · burn · pause</span><strong className="text-green">None in the contract</strong></div>
+              <div><span>Transfer fee</span><strong className="text-green">0%</strong></div>
+              <div><span>Owner / admin</span><strong className="text-green">None</strong></div>
+              <div><span>Contract</span><strong>{token ? shortAddress(token.address) : "—"}</strong></div>
             </div>
-            {token ? <a className="button-secondary account-explorer" href={`${dashboard?.network.explorerUrl}/token/${token.address}`} target="_blank" rel="noreferrer">Open token on explorer <Icon name="external" size={14} /></a> : null}
+            {token ? <a className="button-secondary account-explorer" href={`${dashboard?.network.explorerUrl}/token/${token.address}`} target="_blank" rel="noreferrer">Open token on BscScan <Icon name="external" size={14} /></a> : null}
           </section>
         </div>
-        <div className="information-banner"><Icon name="alert" size={17} /><p><strong>Token policy:</strong> the maximum supply is immutable. No market value, redemption right or circulating-supply definition is configured. Always verify the recipient and network in your wallet before signing.</p></div>
+        <div className="information-banner"><Icon name="alert" size={17} /><p><strong>Token policy:</strong> the supply is fixed at deployment and can never change. The only backing is the locked reserve shown on the Treasury page; there is no redemption to {reserve?.assetSymbol ?? "USDT"} and no promised price. Always check the recipient and network in your wallet before signing.</p></div>
       </>
     );
   }
@@ -728,31 +743,75 @@ export function DashboardApp() {
       <>
         <section className="treasury-hero panel">
           <div className="treasury-hero-copy">
-            <div className="eyebrow">Non-custodial custody</div>
-            <h2>Assets stay in the Safe.</h2>
-            <p>This dashboard reads treasury balances from the selected chain. It does not custody assets, collect signatures or provide a withdrawal bypass.</p>
+            <div className="eyebrow">Reserve and treasury</div>
+            <h2>The reserve is locked on-chain.</h2>
+            <p>The reserve sits in its own contract with no owner and cannot be withdrawn before its release date. The treasury Safe holds the remaining tokens and needs {safe?.threshold ?? 3} owner signatures for every transaction.</p>
           </div>
           <div className="treasury-orbit"><div><Icon name="treasury" size={28} /></div><span className="orbit-ring orbit-ring-a" /><span className="orbit-ring orbit-ring-b" /></div>
         </section>
+        {reserve ? (
+          <section className="panel safe-address-panel">
+            <PanelTitle eyebrow="Reserve report · read from the vault contract" title="Locked reserve" action={<span className={`status-tag ${reserve.meetsMinimum ? "tag-live" : "tag-muted"}`}><span />{reserve.meetsMinimum ? "Meets minimum" : "Below minimum"}</span>} />
+            <div className="account-rows">
+              <div><span>Locked reserve</span><strong>{formatAmount(reserve.balance, reserve.assetDecimals, 6)} {reserve.assetSymbol}</strong></div>
+              <div><span>Declared minimum</span><strong>{formatAmount(reserve.minimum, reserve.assetDecimals, 6)} {reserve.assetSymbol}</strong></div>
+              <div><span>Total token supply</span><strong>{token ? `${formatAmount(token.totalSupply, decimals)} ${tokenSymbol}` : "—"}</strong></div>
+              <div><span>Backing per token</span><strong>{formatAmount(reserve.backingPerToken, reserve.assetDecimals, 12)} {reserve.assetSymbol}</strong></div>
+              <div><span>Withdrawable from</span><strong>{formatDate(reserve.releaseTime)} · {daysLeft(reserve.releaseTime, chainTime)}</strong></div>
+              <div><span>After release, goes only to</span><strong>Treasury Safe</strong></div>
+            </div>
+            <div className="safe-address-line"><code>{reserve.vault}</code><button className="icon-button" onClick={() => void copyAddress(reserve.vault)} aria-label="Copy reserve vault address"><Icon name="copy" size={16} /></button><a className="table-link" href={`${dashboard?.network.explorerUrl}/address/${reserve.vault}`} target="_blank" rel="noreferrer" aria-label="View reserve vault on BscScan"><Icon name="external" size={16} /></a></div>
+            <p className="panel-description">Backing per token is the locked reserve divided by the total supply. It is what the reserve covers today, not a market price, and there is no redemption.</p>
+          </section>
+        ) : (
+          <section className="panel"><EmptyState icon="shield" title="Reserve vault is not configured" detail="Deploy the system or set the reserve vault address for this network." /></section>
+        )}
         {safe ? (
           <>
             <section className="metrics-grid treasury-metrics">
-              <MetricCard label="Token balance" value={`${formatAmount(safe.tokenBalance, decimals)} ${tokenSymbol}`} detail="Read from token.balanceOf(Safe)" icon="token" accent="accent-mint" />
-              <MetricCard label="Native balance" value={`${formatAmount(safe.nativeBalance, 18)} ${dashboard?.network.nativeCurrency ?? "BNB"}`} detail="Read from chain account state" icon="treasury" accent="accent-blue" />
-              <MetricCard label="Treasury address" value={shortAddress(safe.address)} detail="Configured Safe account" icon="multisig" accent="accent-violet" />
-              <MetricCard label="Valuation" value="Not configured" detail="No price oracle or NAV policy" icon="activity" accent="accent-orange" />
+              <MetricCard label="Treasury tokens" value={`${formatAmount(safe.tokenBalance, decimals)} ${tokenSymbol}`} detail="token.balanceOf(Safe)" icon="token" accent="accent-mint" />
+              <MetricCard label={`Treasury ${reserve?.assetSymbol ?? "reserve asset"}`} value={safe.reserveAssetBalance === null ? "—" : `${formatAmount(safe.reserveAssetBalance, reserve?.assetDecimals ?? 18, 2)} ${reserve?.assetSymbol ?? ""}`} detail="Unlocked, held by the Safe" icon="treasury" accent="accent-blue" />
+              <MetricCard label="Native balance" value={`${formatAmount(safe.nativeBalance, 18)} ${dashboard?.network.nativeCurrency ?? "BNB"}`} detail="For gas" icon="activity" accent="accent-orange" />
+              <MetricCard label="Signatures required" value={safe.threshold !== null && safe.owners !== null ? `${safe.threshold} of ${safe.owners}` : "—"} detail="Read from the Safe contract" icon="multisig" accent="accent-violet" />
             </section>
             <section className="panel safe-address-panel">
-              <PanelTitle eyebrow="On-chain custody address" title="Safe treasury" action={<span className="status-tag tag-live"><span />Chain read</span>} />
+              <PanelTitle eyebrow="Treasury account" title="Safe multisig" action={<span className="status-tag tag-live"><span />Chain read</span>} />
               <div className="safe-address-line"><code>{safe.address}</code><button className="icon-button" onClick={() => void copyAddress(safe.address)} aria-label="Copy treasury address"><Icon name="copy" size={16} /></button><a className="table-link" href={`${dashboard?.network.explorerUrl}/address/${safe.address}`} target="_blank" rel="noreferrer" aria-label="View treasury on explorer"><Icon name="external" size={16} /></a></div>
-              <p className="panel-description">Safe owners, threshold and pending requests are controlled by the Safe deployment. This dashboard does not infer or fabricate signer configuration.</p>
               <a className="button-primary safe-open" href="https://app.safe.global/" target="_blank" rel="noreferrer">Open Safe interface <Icon name="external" size={15} /></a>
             </section>
           </>
         ) : (
-          <section className="panel"><EmptyState icon="treasury" title="Treasury Safe is not configured" detail="Set a verified Safe address for the selected network. Until then no treasury balance is shown." /></section>
+          <section className="panel"><EmptyState icon="treasury" title="Treasury Safe is not configured" detail="Deploy the treasury Safe or set its address for the selected network." /></section>
         )}
-        <div className="information-banner"><Icon name="shield" size={17} /><p>Do not fund a Safe address until the deployed Safe version, owners, threshold and recovery process have been independently verified on this exact network.</p></div>
+      </>
+    );
+  }
+
+  function renderLiquidity() {
+    return (
+      <>
+        {renderConfigNotice()}
+        {liquidity ? (
+          <>
+            <section className="metrics-grid">
+              <MetricCard label="LP tokens locked" value={`${(liquidity.lockedShareBps / 100).toFixed(2)}%`} detail="Of all LP tokens; the rest is the pool's permanent minimum" icon="lock" accent="accent-violet" />
+              <MetricCard label="Unlocks on" value={formatDate(liquidity.releaseTime)} detail={daysLeft(liquidity.releaseTime, chainTime)} icon="shield" accent="accent-mint" />
+              <MetricCard label={`Pool ${tokenSymbol}`} value={formatAmount(liquidity.poolToken, decimals, 2)} detail="Token side of the pool" icon="token" accent="accent-blue" />
+              <MetricCard label={`Pool ${reserve?.assetSymbol ?? "USDT"}`} value={formatAmount(liquidity.poolReserveAsset, reserve?.assetDecimals ?? 18, 4)} detail="Stablecoin side of the pool" icon="treasury" accent="accent-orange" />
+            </section>
+            <section className="panel safe-address-panel">
+              <PanelTitle eyebrow="PancakeSwap V2" title={`${tokenSymbol}/${reserve?.assetSymbol ?? "USDT"} pool and liquidity lock`} action={<span className={`status-tag ${Number(liquidity.releaseTime) > Number(chainTime ?? 0) ? "tag-live" : "tag-muted"}`}><span />{Number(liquidity.releaseTime) > Number(chainTime ?? 0) ? "Locked" : "Unlocked"}</span>} />
+              <p className="panel-description">LP tokens were minted straight into the lock contract when the pool was created, so no person ever held them. Without LP tokens nobody can remove the liquidity until the release date; after it, they go only to the treasury Safe.</p>
+              <div className="account-rows">
+                <div><span>Pool (LP token)</span><strong><a className="text-link" href={`${dashboard?.network.explorerUrl}/address/${liquidity.pair}`} target="_blank" rel="noreferrer">{shortAddress(liquidity.pair)} <Icon name="external" size={12} /></a></strong></div>
+                <div><span>Liquidity lock</span><strong><a className="text-link" href={`${dashboard?.network.explorerUrl}/address/${liquidity.lock}`} target="_blank" rel="noreferrer">{shortAddress(liquidity.lock)} <Icon name="external" size={12} /></a></strong></div>
+                <div><span>Locked LP</span><strong>{formatAmount(liquidity.lpLocked, 18, 6)} of {formatAmount(liquidity.lpSupply, 18, 6)}</strong></div>
+              </div>
+            </section>
+          </>
+        ) : (
+          <section className="panel"><EmptyState icon="lock" title="Liquidity lock is not configured" detail="Deploy the system or set the liquidity lock address for this network." /></section>
+        )}
       </>
     );
   }
@@ -780,7 +839,7 @@ export function DashboardApp() {
         <section className="multisig-grid">
           <article className="panel multisig-card">
             <PanelTitle eyebrow="Treasury account" title="Safe connection" />
-            {safe ? <><div className="safe-address-line"><code>{shortAddress(safe.address, 10, 8)}</code><button className="icon-button" onClick={() => void copyAddress(safe.address)} aria-label="Copy Safe address"><Icon name="copy" size={15} /></button></div><div className="account-rows compact-rows"><div><span>Selected network</span><strong>{dashboard?.network.name}</strong></div><div><span>Native balance</span><strong>{formatAmount(safe.nativeBalance, 18)} {dashboard?.network.nativeCurrency}</strong></div><div><span>Threshold status</span><strong className="value-muted">Read in Safe interface</strong></div></div></> : <EmptyState icon="multisig" title="No treasury address configured" detail="Pending requests cannot be fetched without a verified Safe address." />}
+            {safe ? <><div className="safe-address-line"><code>{shortAddress(safe.address, 10, 8)}</code><button className="icon-button" onClick={() => void copyAddress(safe.address)} aria-label="Copy Safe address"><Icon name="copy" size={15} /></button></div><div className="account-rows compact-rows"><div><span>Selected network</span><strong>{dashboard?.network.name}</strong></div><div><span>Native balance</span><strong>{formatAmount(safe.nativeBalance, 18)} {dashboard?.network.nativeCurrency}</strong></div><div><span>Signatures required</span><strong>{safe.threshold !== null && safe.owners !== null ? `${safe.threshold} of ${safe.owners} owners` : "Read in Safe interface"}</strong></div></div></> : <EmptyState icon="multisig" title="No treasury address configured" detail="Pending requests cannot be fetched without a verified Safe address." />}
             <a className="button-primary safe-open" href="https://app.safe.global/" target="_blank" rel="noreferrer">Open Safe{safe ? " and review transactions" : " interface"} <Icon name="external" size={15} /></a>
           </article>
           <article className="panel pending-panel">
@@ -790,40 +849,6 @@ export function DashboardApp() {
           </article>
         </section>
         <div className="information-banner"><Icon name="alert" size={17} /><p>Verify Safe contract version and deployment support on {dashboard?.network.name ?? "the selected network"} before any deposit. Interface availability alone is not proof of a valid Safe.</p></div>
-      </>
-    );
-  }
-
-  function renderAccess() {
-    const rows = [
-      { role: "DEFAULT_ADMIN_ROLE", detail: "Manage roles; delayed two-step administrator transfer", active: walletRoles?.isDefaultAdmin ?? false },
-      { role: "MINTER_ROLE", detail: "Issue tokens up to the immutable supply cap", active: walletRoles?.isMinter ?? false },
-      { role: "PAUSER_ROLE", detail: "Pause or resume token updates", active: walletRoles?.isPauser ?? false },
-    ] as const;
-    return (
-      <>
-        {renderConfigNotice()}
-        <section className="panel access-panel">
-          <PanelTitle eyebrow="Least privilege · contract enforced" title="Role assignments" action={walletAddress ? <span className="status-tag tag-muted">Viewing {shortAddress(walletAddress)}</span> : null} />
-          {!walletAddress ? <div className="inline-warning"><Icon name="wallet" size={16} />Connect a wallet to read its on-chain roles.</div> : null}
-          <div className="role-table">
-            {rows.map((row) => (
-              <div className="role-row" key={row.role}>
-                <div className="role-icon"><Icon name={row.role === "DEFAULT_ADMIN_ROLE" ? "shield" : row.role === "MINTER_ROLE" ? "mint" : "pause"} size={17} /></div>
-                <div className="role-info"><strong>{roleLabels[row.role]}</strong><span><code>{row.role}</code> · {row.detail}</span></div>
-                <div className="role-status"><span className={`role-indicator ${row.active ? "role-active" : ""}`} />{walletAddress ? row.active ? "Granted" : "Not granted" : "Connect wallet"}</div>
-              </div>
-            ))}
-          </div>
-          <div className="role-actions">
-            <div><strong>Role administration</strong><span>Default-admin Safe must sign grant or revoke calls. The contract remains the final authority.</span></div>
-            <div className="role-action-buttons">
-              <button className="button-secondary" onClick={() => openAction("grant")} disabled={!canSign || !walletRoles?.isDefaultAdmin}><Icon name="mint" size={15} />Grant role</button>
-              <button className="button-secondary button-danger" onClick={() => openAction("revoke")} disabled={!canSign || !walletRoles?.isDefaultAdmin}><Icon name="close" size={15} />Revoke role</button>
-            </div>
-          </div>
-        </section>
-        <div className="information-banner"><Icon name="shield" size={17} /><p>No `BURNER_ROLE`, `OPERATOR_ROLE` or `AUDITOR_ROLE` is created. Holders burn their own tokens; read-only auditors require no privileged role.</p></div>
       </>
     );
   }
@@ -839,11 +864,12 @@ export function DashboardApp() {
             const rpcKey = item.key === "bsc-testnet" ? "BSC_TESTNET_RPC_URL" : "BSC_MAINNET_RPC_URL";
             const tokenKey = item.key === "bsc-testnet" ? "BSC_TESTNET_TOKEN_ADDRESS" : "BSC_MAINNET_TOKEN_ADDRESS";
             const treasuryKey = item.key === "bsc-testnet" ? "BSC_TESTNET_TREASURY_ADDRESS" : "BSC_MAINNET_TREASURY_ADDRESS";
+            const prefix = item.key === "bsc-testnet" ? "BSC_TESTNET" : "BSC_MAINNET";
             return (
               <article className={`panel network-config-card ${selected ? "network-selected" : ""}`} key={item.key}>
                 <div className="network-card-header"><div className="network-emblem small-emblem"><span className="emblem-core" /><span className="emblem-orbit orbit-one" /></div><div><span className="eyebrow">{item.key === "bsc-testnet" ? "Engineering environment" : "Production network"}</span><h3>{item.name}</h3></div>{selected ? <span className="selected-chip">Selected</span> : <button className="button-secondary button-compact" onClick={() => setNetwork(item.key)}>Select network</button>}</div>
-                <div className="network-details"><div><span>Chain ID</span><strong>{item.chainId}</strong></div><div><span>Native token</span><strong>{item.nativeCurrency}</strong></div><div><span>RPC endpoint</span><strong className={item.configured.rpc ? "text-green" : "value-muted"}>{item.configured.rpc ? "Configured · server only" : "Not configured"}</strong></div><div><span>Token address</span><strong className={item.configured.token ? "text-green" : "value-muted"}>{item.configured.token ? "Configured" : "Not configured"}</strong></div><div><span>Treasury Safe</span><strong className={item.configured.treasury ? "text-green" : "value-muted"}>{item.configured.treasury ? "Configured" : "Not configured"}</strong></div><div><span>Wallet writes</span><strong className={item.writesEnabled ? "text-green" : "value-muted"}>{item.writesEnabled ? "Allowed by app policy" : "Locked by default"}</strong></div></div>
-                <div className="env-list"><span>Server environment</span><code>{rpcKey}</code><code>{tokenKey}</code><code>{treasuryKey}</code></div>
+                <div className="network-details"><div><span>Chain ID</span><strong>{item.chainId}</strong></div><div><span>Native token</span><strong>{item.nativeCurrency}</strong></div><div><span>RPC endpoint</span><strong className={item.configured.rpc ? "text-green" : "value-muted"}>{item.configured.rpc ? "Configured · server only" : "Not configured"}</strong></div><div><span>Token address</span><strong className={item.configured.token ? "text-green" : "value-muted"}>{item.configured.token ? "Configured" : "Not configured"}</strong></div><div><span>Treasury Safe</span><strong className={item.configured.treasury ? "text-green" : "value-muted"}>{item.configured.treasury ? "Configured" : "Not configured"}</strong></div><div><span>Reserve vault</span><strong className={item.configured.reserveVault ? "text-green" : "value-muted"}>{item.configured.reserveVault ? "Configured" : "Not configured"}</strong></div><div><span>Liquidity lock</span><strong className={item.configured.liquidityLock ? "text-green" : "value-muted"}>{item.configured.liquidityLock ? "Configured" : "Not configured"}</strong></div><div><span>Wallet writes</span><strong className={item.writesEnabled ? "text-green" : "value-muted"}>{item.writesEnabled ? "Allowed by app policy" : "Locked by default"}</strong></div></div>
+                <div className="env-list"><span>Server environment (addresses default to deployments/{item.chainId}/)</span><code>{rpcKey}</code><code>{tokenKey}</code><code>{treasuryKey}</code><code>{prefix}_RESERVE_VAULT_ADDRESS</code><code>{prefix}_LIQUIDITY_LOCK_ADDRESS</code></div>
                 <a className="text-link" href={item.explorerUrl} target="_blank" rel="noreferrer">Open explorer <Icon name="external" size={14} /></a>
               </article>
             );
@@ -860,22 +886,17 @@ export function DashboardApp() {
     case "token": content = renderToken(); break;
     case "treasury": content = renderTreasury(); break;
     case "activity": content = renderActivity(); break;
+    case "liquidity": content = renderLiquidity(); break;
     case "multisig": content = renderMultisig(); break;
-    case "access": content = renderAccess(); break;
     case "networks": content = renderNetworks(); break;
     default: content = renderOverview();
   }
 
   const groupedSections = ["Workspace", "Control plane"];
   const actionTitle: Record<ActionKind, string> = {
-    transfer: "Transfer tokens",
-    mint: "Mint tokens",
-    burn: "Burn own tokens",
+    transfer: "Send tokens",
     approve: "Approve spender",
-    pause: "Pause token updates",
-    unpause: "Resume token updates",
-    grant: "Grant contract role",
-    revoke: "Revoke contract role",
+    receive: `Receive ${tokenSymbol}`,
   };
 
   return (
@@ -884,7 +905,7 @@ export function DashboardApp() {
       <aside className={`sidebar ${sidebarOpen ? "sidebar-open" : ""}`}>
         <div className="brand-lockup">
           <div className="brand-symbol"><span /><span /><span /><span /></div>
-          <div><strong>ATLAS</strong><span>ASSET INFRASTRUCTURE</span></div>
+          <div><strong>{token?.symbol ?? "DOLR"}</strong><span>ASSET INFRASTRUCTURE</span></div>
           <button className="sidebar-close icon-button" onClick={() => setSidebarOpen(false)} aria-label="Close navigation"><Icon name="close" size={17} /></button>
         </div>
         <div className="environment-card"><div className="environment-indicator"><span /><span /></div><div><strong>{network === "bsc-testnet" ? "Testnet mode" : "Mainnet view"}</strong><span>{network === "bsc-testnet" ? "BNB Smart Chain" : "Production network"}</span></div><Icon name="chevron" size={14} /></div>
@@ -903,7 +924,7 @@ export function DashboardApp() {
         <div className="sidebar-bottom">
           <div className="sidebar-security"><div className="security-icon"><Icon name="shield" size={16} /></div><div><strong>Non-custodial by design</strong><span>Keys stay in your wallet</span></div></div>
           <a className="sidebar-doc-link" href="https://docs.openzeppelin.com/contracts/5.x/" target="_blank" rel="noreferrer"><span>Security references</span><Icon name="external" size={13} /></a>
-          <div className="sidebar-version"><span>ATLAS CONTROL PLANE</span><span>v0.1 · BSC</span></div>
+          <div className="sidebar-version"><span>RESERVE-BACKED BEP-20</span><span>v0.2 · BSC</span></div>
         </div>
       </aside>
 
@@ -945,36 +966,32 @@ export function DashboardApp() {
           </div>
           {apiError ? <div className="api-error-banner"><Icon name="alert" size={16} /><span>{apiError}</span><button onClick={() => void loadDashboard()}>Retry</button></div> : null}
           {content}
-          <footer className="page-footer"><span>Atlas control plane <i>·</i> Chain remains the source of truth</span><span>{dashboard?.blockNumber ? `Last read at block #${Number(dashboard.blockNumber).toLocaleString("en-US")}` : "Awaiting configured chain data"}</span></footer>
+          <footer className="page-footer"><span>{tokenSymbol} infrastructure <i>·</i> Chain remains the source of truth</span><span>{dashboard?.blockNumber ? `Last read at block #${Number(dashboard.blockNumber).toLocaleString("en-US")}` : "Awaiting configured chain data"}</span></footer>
         </main>
       </div>
 
       {actionKind ? (
         <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeAction(); }}>
           <section className="action-modal" role="dialog" aria-modal="true" aria-labelledby="action-title">
-            <div className="modal-header"><div className="modal-icon"><Icon name={actionKind === "burn" ? "burn" : actionKind === "pause" ? "pause" : actionKind === "unpause" ? "play" : actionKind === "mint" ? "mint" : actionKind === "grant" || actionKind === "revoke" ? "access" : "send"} size={20} /></div><button className="icon-button" onClick={closeAction} aria-label="Close transaction dialog"><Icon name="close" size={17} /></button></div>
-            <div className="eyebrow">Wallet-confirmed transaction</div><h2 id="action-title">{actionTitle[actionKind]}</h2><p className="modal-description">Review the details in your wallet. The contract enforces roles, allowances, pause state and supply limits.</p>
-            {actionKind !== "pause" && actionKind !== "unpause" ? (
-              <form onSubmit={submitAction}>
-                {(actionKind === "transfer" || actionKind === "mint" || actionKind === "approve" || actionKind === "grant" || actionKind === "revoke") ? (
-                  <label className="form-field"><span>{actionKind === "approve" ? "Spender address" : actionKind === "grant" || actionKind === "revoke" ? "Role member address" : "Recipient address"}</span><input autoFocus placeholder="0x…" value={actionForm.target} onChange={(event) => setActionForm((form) => ({ ...form, target: event.target.value }))} autoComplete="off" spellCheck={false} /></label>
-                ) : null}
-                {(actionKind === "transfer" || actionKind === "mint" || actionKind === "burn" || actionKind === "approve") ? (
-                  <label className="form-field"><span>Amount <small>{tokenSymbol}</small></span><input inputMode="decimal" placeholder="0.00" value={actionForm.amount} onChange={(event) => setActionForm((form) => ({ ...form, amount: event.target.value }))} autoComplete="off" /><span className="field-help">Display units · {decimals} decimals. No fiat conversion is applied.</span></label>
-                ) : null}
-                {(actionKind === "grant" || actionKind === "revoke") ? (
-                  <label className="form-field"><span>Role</span><select value={actionForm.role} onChange={(event) => setActionForm((form) => ({ ...form, role: event.target.value }))}><option value="MINTER_ROLE">MINTER_ROLE · Issue tokens</option><option value="PAUSER_ROLE">PAUSER_ROLE · Pause token</option></select><span className="field-help">Default administrator transfer is delayed and cannot be granted through this form.</span></label>
-                ) : null}
-                {actionResult.message ? <ActionMessage result={actionResult} explorerUrl={dashboard?.network.explorerUrl ?? "https://testnet.bscscan.com"} /> : null}
-                {walletAddress && !connectedToSelected ? <button type="button" className="button-secondary switch-modal-button" onClick={() => void switchWalletNetwork()}>Switch wallet to {dashboard?.network.name ?? "selected network"}</button> : null}
-                <div className="modal-footer"><button type="button" className="button-secondary" onClick={closeAction} disabled={actionResult.state === "submitting"}>Cancel</button><button type="submit" className="button-primary" disabled={actionResult.state === "submitting" || actionResult.state === "pending" || actionResult.state === "success"}><Icon name="shield" size={15} />{actionResult.state === "submitting" ? "Waiting for wallet…" : actionResult.state === "pending" ? "Transaction pending" : actionResult.state === "success" ? "Confirmed" : "Review & sign"}</button></div>
-              </form>
+            <div className="modal-header"><div className="modal-icon"><Icon name={actionKind === "receive" ? "receive" : actionKind === "approve" ? "access" : "send"} size={20} /></div><button className="icon-button" onClick={closeAction} aria-label="Close dialog"><Icon name="close" size={17} /></button></div>
+            {actionKind === "receive" ? (
+              <>
+                <div className="eyebrow">Your address</div><h2 id="action-title">{actionTitle[actionKind]}</h2>
+                <p className="modal-description">Ask the sender to send {tokenSymbol} on <strong>BNB Smart Chain (BEP-20)</strong> to this address. Tokens sent on another network can be lost.</p>
+                <div className="safe-address-line"><code>{walletAddress}</code><button className="icon-button" onClick={() => walletAddress && void copyAddress(walletAddress)} aria-label="Copy your address"><Icon name="copy" size={16} /></button></div>
+                <div className="modal-footer"><button type="button" className="button-secondary" onClick={() => void addTokenToWallet()}>Add {tokenSymbol} to wallet</button><button type="button" className="button-primary" onClick={closeAction}>Done</button></div>
+              </>
             ) : (
-              <form onSubmit={submitAction}>
-                <div className="pause-confirmation"><Icon name="alert" size={18} /><span>{actionKind === "pause" ? "Pausing blocks transfers, mint and burn until an authorized unpause." : "Resuming re-enables token updates. Confirm the incident review before proceeding."}</span></div>
-                {actionResult.message ? <ActionMessage result={actionResult} explorerUrl={dashboard?.network.explorerUrl ?? "https://testnet.bscscan.com"} /> : null}
-                <div className="modal-footer"><button type="button" className="button-secondary" onClick={closeAction} disabled={actionResult.state === "submitting"}>Cancel</button><button type="submit" className="button-primary" disabled={actionResult.state === "submitting" || actionResult.state === "pending" || actionResult.state === "success"}><Icon name="shield" size={15} />{actionResult.state === "submitting" ? "Waiting for wallet…" : actionResult.state === "pending" ? "Transaction pending" : actionResult.state === "success" ? "Confirmed" : "Review & sign"}</button></div>
-              </form>
+              <>
+                <div className="eyebrow">Wallet-confirmed transaction</div><h2 id="action-title">{actionTitle[actionKind]}</h2><p className="modal-description">Review the details in your wallet. The token takes no fee; the contract checks balances and allowances.</p>
+                <form onSubmit={submitAction}>
+                  <label className="form-field"><span>{actionKind === "approve" ? "Spender address" : "Recipient address"}</span><input autoFocus placeholder="0x…" value={actionForm.target} onChange={(event) => setActionForm((form) => ({ ...form, target: event.target.value }))} autoComplete="off" spellCheck={false} /></label>
+                  <label className="form-field"><span>Amount <small>{tokenSymbol}</small></span><input inputMode="decimal" placeholder="0.00" value={actionForm.amount} onChange={(event) => setActionForm((form) => ({ ...form, amount: event.target.value }))} autoComplete="off" /><span className="field-help">Display units · {decimals} decimals. No fiat conversion is applied.</span></label>
+                  {actionResult.message ? <ActionMessage result={actionResult} explorerUrl={dashboard?.network.explorerUrl ?? "https://testnet.bscscan.com"} /> : null}
+                  {walletAddress && !connectedToSelected ? <button type="button" className="button-secondary switch-modal-button" onClick={() => void switchWalletNetwork()}>Switch wallet to {dashboard?.network.name ?? "selected network"}</button> : null}
+                  <div className="modal-footer"><button type="button" className="button-secondary" onClick={closeAction} disabled={actionResult.state === "submitting"}>Cancel</button><button type="submit" className="button-primary" disabled={actionResult.state === "submitting" || actionResult.state === "pending" || actionResult.state === "success"}><Icon name="shield" size={15} />{actionResult.state === "submitting" ? "Waiting for wallet…" : actionResult.state === "pending" ? "Transaction pending" : actionResult.state === "success" ? "Confirmed" : "Review & sign"}</button></div>
+                </form>
+              </>
             )}
             <div className="modal-safety"><span className="small-status-dot is-green" />Private keys remain in your wallet · Never share a seed phrase</div>
           </section>

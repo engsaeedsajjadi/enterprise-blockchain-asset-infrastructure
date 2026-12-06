@@ -18,6 +18,8 @@ export interface NetworkSummary {
     rpc: boolean;
     token: boolean;
     treasury: boolean;
+    reserveVault: boolean;
+    liquidityLock: boolean;
   };
   writesEnabled: boolean;
 }
@@ -30,12 +32,14 @@ export interface TransferLog {
   value: string;
 }
 
+/** All amounts are base-unit integers as decimal strings; times are unix seconds. */
 export interface DashboardData {
   network: NetworkSummary;
   status: NetworkStatus;
   message: string | null;
   observedChainId: number | null;
   blockNumber: string | null;
+  chainTime: string | null;
   token: {
     address: string;
     name: string;
@@ -43,21 +47,36 @@ export interface DashboardData {
     decimals: number;
     totalSupply: string;
     maxSupply: string;
-    totalMinted: string;
-    totalBurned: string;
-    paused: boolean;
-    wallet: {
-      address: string;
-      balance: string;
-      isDefaultAdmin: boolean;
-      isMinter: boolean;
-      isPauser: boolean;
-    } | null;
+    wallet: { address: string; balance: string } | null;
   } | null;
   treasury: {
     address: string;
     tokenBalance: string;
     nativeBalance: string;
+    reserveAssetBalance: string | null;
+    threshold: number | null;
+    owners: number | null;
+  } | null;
+  reserve: {
+    vault: string;
+    asset: string;
+    assetSymbol: string;
+    assetDecimals: number;
+    balance: string;
+    minimum: string;
+    meetsMinimum: boolean;
+    backingPerToken: string;
+    releaseTime: string;
+  } | null;
+  liquidity: {
+    pair: string;
+    lock: string;
+    lpSupply: string;
+    lpLocked: string;
+    lockedShareBps: number;
+    releaseTime: string;
+    poolToken: string;
+    poolReserveAsset: string;
   } | null;
   history: {
     status: "available" | "unavailable" | "not-configured";

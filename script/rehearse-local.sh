@@ -162,3 +162,10 @@ if [ "${REHEARSE_MONITOR:-1}" = "1" ]; then
 fi
 
 echo "Rehearsal manifests: ${OUT_DIR}/97/"
+
+if [ "${KEEP_NODE:-0}" = "1" ]; then
+  trap - EXIT
+  [ -n "${TELEGRAM_PID:-}" ] && kill "$TELEGRAM_PID" 2>/dev/null || true
+  echo "Local chain left running at $RPC (pid $ANVIL_PID). View it in the dashboard with:"
+  echo "  BSC_TESTNET_RPC_URL=$RPC DEPLOYMENTS_DIR=$OUT_DIR npm run dev"
+fi
