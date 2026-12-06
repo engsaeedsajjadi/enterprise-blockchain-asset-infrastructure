@@ -122,6 +122,20 @@ run() {
   forge script "$@" --rpc-url "$RPC" "${SIGNER[@]}" "${GAS[@]}" $FORGE_ARGS
 }
 
+# Foundry writes a manifest while preparing a broadcast, before the transactions confirm. If a
+# transaction was dropped, the manifest points at an address with no code: discard it and redo.
+discard_if_not_deployed() {
+  local file="$1" field="$2" address
+  [ -f "$file" ] || return 0
+  address="$(node -p "require('./$file').$field")"
+  if [ "$(cast code "$address" --rpc-url "$RPC")" = "0x" ]; then
+    echo "Recorded address $address has no code on chain (transaction never confirmed); redeploying."
+    rm -f "$file"
+  fi
+}
+discard_if_not_deployed "$MANIFESTS/safe-treasury.json" address
+discard_if_not_deployed "$MANIFESTS/system.json" token
+
 if [ -f "$MANIFESTS/safe-treasury.json" ]; then
   say "Treasury Safe already deployed; skipping"
 else
