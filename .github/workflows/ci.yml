@@ -35,8 +35,12 @@ jobs:
       - name: Check formatting
         run: forge fmt --check
 
-      - name: Compile contracts
-        run: forge build --sizes
+      # EIP-170 size check applies to deployable contracts only; test and script contracts run
+      # inside Foundry and are never deployed on-chain.
+      - name: Compile contracts and check deployable sizes
+        run: |
+          forge build
+          forge build --sizes --skip test script
 
       - name: Run unit, fuzz and invariant tests
         run: forge test -vvv
