@@ -1,35 +1,41 @@
-# Treasury specification
+# Treasury, reserve and liquidity specification
 
-## Custody model
+Three separate on-chain holders, each with one job:
 
-The treasury is a separately configured Safe smart account. The Safe address itself holds native BNB and any approved ERC-20 assets; assets are not held in a dashboard, backend, operator EOA or custom withdrawal-controller contract. The Safe's own verified on-chain owners and threshold authorize execution. No Safe owner list or threshold is fabricated by this repository.
+| Holder | Holds | Who can move it |
+| --- | --- | --- |
+| Treasury Safe (Safe v1.4.1, SafeL2) | Tokens not placed in the pool; any unlocked assets | 3 of 5 owners (default), via Safe transactions |
+| `ReserveVault` | The USDT reserve | Nobody before `releaseTime`; afterwards anyone may trigger `release()`, which pays only the treasury Safe |
+| `LiquidityLock` | All PancakeSwap LP tokens except the pool's permanent 1,000-unit minimum | Same rule as the reserve |
 
-## Deposit and withdrawal
+## Treasury Safe
 
-- **Receive:** native BNB can be sent to the Safe; ERC-20 deposits are ordinary token transfers to the Safe address. The token contract does not need a custody hook.
-- **Observe:** the server reads token `balanceOf(Safe)` and native balance from the selected chain RPC. Explorer links are provided. These are point-in-time chain reads, not accounting or valuation.
-- **Send:** Safe owners create, inspect, approve and execute a Safe transaction through the Safe interface. The token dashboard does not custody keys or execute a Safe withdrawal.
-- **Audit:** underlying token/native transfers are on-chain. A complete treasury ledger needs an event indexer with reorg handling; the current dashboard only displays a bounded token `Transfer` window.
-- **Policy:** an asset allowlist, signer threshold, proposal limits, approvals and withdrawal review policy require owner approval and must be configured in Safe/operations controls, not assumed here.
+Created by `script/DeployTreasury.s.sol` through the official canonical Safe factory. Canonical addresses on BSC (56 and 97):
 
-## Deployed Safe configuration
-
-`script/DeployTreasury.s.sol` creates the treasury (and each role-holder Safe) as a **SafeL2 v1.4.1** proxy through the official canonical factory, so treasury executions also emit `SafeMultiSigTransaction` events that indexers and BscScan can trace.
-
-| Contract | Canonical address (BSC 56 and 97) |
+| Contract | Address |
 | --- | --- |
 | SafeL2 singleton | `0x29fcB43b46531BcA003ddC8FCB67FFE91900C762` |
 | SafeProxyFactory | `0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67` |
 | CompatibilityFallbackHandler | `0xfd0732Dc9E303f09fCEf3a7388Ad10A83459Ec99` |
 
-Code hashes for these are pinned in `contracts/libraries/SafeV141.sol`, and the scripts refuse to run if the chain's code differs. Every privileged Safe must have a threshold of at least 2, only key-holder owners, the canonical fallback handler, no modules and no guard; `script/VerifyContracts.s.sol` re-checks all of this at any time. Modules and guards change who can move assets, so adding one is a governance change that needs its own review.
+Their code hashes are pinned in `contracts/libraries/SafeV141.sol`; the scripts refuse to run if the chain's code differs. Enforced policy: threshold at least 2 (configured 3), not above the owner count, key-holder owners only, no duplicates, canonical fallback handler, no modules, no guard. Modules and guards change who can move assets, so adding one is a governance change needing its own review; the monitoring bot alerts on both.
 
-The token's roles are split across separate Safes: `admin` (role management), `minter`, `pauser`. The treasury Safe holds assets but no token role. Owner identities and the exact threshold remain open owner decisions.
+## Reserve (`ReserveVault`)
 
-## Safe validation gate
+- Asset: USDT (`0x55d398326f99059fF775485246999027B3197955`, 18 decimals) on mainnet. On testnet a configured test token, or a labelled "Test USD (testnet only)" token deployed by the script.
+- `minimumReserve`: declared at deployment (default 500 USDT). `meetsMinimumReserve()` is true when the locked balance is at least this.
+- Deposits are plain transfers; anyone can add. Nothing can be withdrawn before `releaseTime` (default 365 days), so the reserve can only grow until then.
+- `backingPerToken()` = reserve × 10^18 ÷ token total supply, in USDT base units. With 500 USDT and 10,000,000,000 tokens this is 0.00000005 USDT per token. This is what the reserve covers, not a market price.
+- `report()` returns reserve, minimum, whether it is met, token supply, backing per token and unlock time in one call. The dashboard and the bot use it.
+- The supply is independent of the reserve; there is no redemption.
 
-Before first deposit, independently confirm on the exact chain: Safe is officially supported; deployed singleton/proxy-factory version and bytecode; Safe address; owner set and threshold; signer recovery; Safe Transaction Service availability or fallback workflow; and explorer verification. A web UI accepting an address is not proof of a valid Safe. Safe network/version support can change; verify against current official Safe documentation at release time.
+## Liquidity (`LiquidityLock`)
 
-## Future extension
+- `DeploySystem` creates the DOLR/USDT pair on PancakeSwap V2 (factory and router addresses in `contracts/libraries/BscAddresses.sol`, from PancakeSwap's documentation) and calls `addLiquidity` with `to` set to the lock, so LP tokens are minted straight into it and no person ever holds them.
+- Without LP tokens nobody can remove liquidity. The lock releases after `releaseTime` (default 365 days), and only to the treasury Safe.
+- The script refuses to use a pair that already has liquidity, so nobody can set the starting price before the deployment.
+- The starting price is the ratio of the two amounts in the config (default 2,000,000,000 DOLR : 100 USDT, which equals the backing per token above). The client decides these amounts.
 
-A self-hosted or official Safe Transaction Service may provide proposal/confirmation status if its endpoint, chain support, authentication, rate limits and freshness are verified. Until then, pending multisig transactions are explicitly unavailable in the dashboard and operators use Safe's own interface. No bespoke multisig algorithm is planned.
+## Release and after
+
+When a lock reaches its release time, the funds can be moved to the treasury Safe. From there, every movement needs 3 of 5 signatures. The bot warns 30 days before each release and alerts on the release itself.

@@ -1,50 +1,41 @@
-# Testing and validation plan
+# Testing
 
-## Smart contract tests
+```bash
+forge test                  # Solidity: unit, fuzz, invariant, integration
+npm run test:monitor        # monitoring bot
+script/rehearse-local.sh    # deployment and bot end to end on a local chain
+npm run typecheck && npm run lint && npm run build
+```
 
-Foundry tests are under `test/`. Required coverage:
+All of these run in CI (`.github/workflows/ci.yml`), together with `forge fmt --check` and Slither.
 
-- Constructor name/symbol/18 decimals/initial supply/cap; zero address, zero cap and initial supply above cap reverts.
-- ERC-20 transfer, `approve`, allowance decrement in `transferFrom`, zero/invalid recipients and insufficient balance/allowance.
-- Authorized mint, unauthorized mint, zero recipient, exact cap boundary and over-cap revert.
-- Holder burn, allowance-based `burnFrom`, unauthorized/insufficient allowance and cumulative `totalBurned` accounting.
-- Pause/unpause role authorization; transfer, mint and burn blocked while paused.
-- Default admin grants/revokes roles and delayed/two-step admin transition behavior.
-- Fuzz amounts/addresses for supply and role invariants; invariant `totalSupply <= maxSupply`, burn accounting and unauthorized issuance.
-- Integration tests (`test/integration/SafeTreasury.t.sol`) run against the official Safe v1.4.1 bytecode (fixtures in `test/fixtures/safe-v1.4.1/`, each hash-checked against the official deployment code hash) placed at its canonical addresses. No multisig behaviour is mocked. They cover:
-  - `DeployTreasury`: configured owners/threshold, pinned proxy runtime; rejection of threshold 1, threshold above owner count, duplicate/contract owners, invalid labels, non-testnet chain and tampered factory code.
-  - `DeployToken`: roles held only by Safes; rejection of a key account or a 1-of-N Safe as a role holder.
-  - Multisig workflows: 2-of-3 mint by the minter Safe, cap enforcement through the Safe, treasury token and native transfers, single-signature (`GS020`) and non-owner (`GS026`) rejection, signature replay rejection, pause/unpause through the pauser Safe.
-  - `VerifyContracts`: passes on the expected deployment; fails on wrong metadata, an extra role granted by a Safe, a pending admin transfer, an enabled module, an installed guard and a lowered threshold.
+## Solidity (71 tests)
 
-## Application tests
+| Suite | Covers |
+| --- | --- |
+| `test/unit/FixedSupplyToken.t.sol` | Metadata, fixed supply and distribution; exact 10B limit and one unit above it; fuzzed limit; constructor rejections; no mint/burn/pause/owner/fee functions; fuzzed zero-fee `transfer` and `transferFrom` |
+| `test/unit/Locks.t.sol` | Constructor validation (zero addresses, past or millisecond release times); fuzzed "cannot release early"; release only to the beneficiary; sweep rules; reserve report for 500 USDT against 10B tokens (5e10 base units per token); minimum flag |
+| `test/invariant/FixedSupplyAndLocks.invariant.t.sol` | Over 128,000 random calls each: total supply never changes, balances always sum to supply, reserve only grows before release |
+| `test/integration/TreasurySafe.t.sol` | Official Safe v1.4.1 bytecode: 3-of-5 creation, policy rejections (threshold, duplicates, contract owners, mainnet without confirmation, unknown chain, tampered factory), 3 signatures move funds, 2 do not (`GS020`), non-owner (`GS026`), replay rejected |
+| `test/integration/System.t.sol` | Official Safe plus a real V2 AMM at the PancakeSwap testnet addresses: full deployment; pool amounts; all LP locked, nobody holds LP; no release for 12 months; LP and reserve go only to the treasury; real trade with no token fee; treasury needs 3 of 5; deploy-time rejections; `VerifyContracts` passes and fails on lowered threshold, unlocked liquidity, wrong code, wrong pair |
+| `test/DeployConfig.t.sol` | Config defaults for testnet and mainnet, mainnet confirmation, missing owners and manifests |
 
-- API validation for unsupported networks and malformed addresses.
-- No-RPC/unconfigured states, wrong-chain RPC, timeout/revert and log-query failure do not present fabricated zero values.
-- Address, decimal and quantity parsing; wallet connection/rejection/account change/network change; wrong-chain switch; mainnet lock; receipt success/revert/timeout.
-- Browser writes remain wallet-originated and no key/seed endpoints or environment variables are exposed in the client bundle.
-- Responsive layout, dark/light theme, keyboard navigation and screen reader labels.
+Safe fixtures (`test/fixtures/safe-v1.4.1/`) are the official npm build artifacts; their code hashes are checked against the official deployment hashes in the tests. AMM fixtures (`test/fixtures/uniswap-v2/`) are Uniswap V2's official npm artifacts, the code PancakeSwap V2 forked.
 
-## Static analysis and release checks
+## Monitoring bot (20 tests)
 
-Recommended: `forge fmt --check`, `forge build`, `forge test -vvv`, `slither .`, Solidity linter, dependency audit and manual review. Record compiler/tool/library versions and output. Treat warnings and analyzer findings as unresolved until triaged. A unit test pass is not a security audit.
+`monitor/test/rules.test.ts`: every rule, including treasury outflows, large sells, liquidity add vs sell, pool drops for either token order, lock releases, Safe governance events, reserve and LP decreases, supply and code changes, unlock warnings once a day, and the daily summary. `monitor/test/notify.test.ts`: HTML escaping, Telegram request, rate-limit retry, failure without leaking the bot token, state round-trip.
 
-## Network tests
+## End to end
 
-Deploy only on BSC testnet with explicit approval. Verify explorer source, chain ID and bytecode; perform actual wallet transactions and Safe proposals using test assets; wait for receipts and re-read state using an independent RPC. Keep transaction hashes and logs in a testnet manifest. A mock, local simulation or compile is not proof of network deployment. No testnet deployment has yet been recorded in this repository.
+`script/rehearse-local.sh` deploys everything with the real scripts on a local chain, runs `VerifyContracts`, then runs the bot against a recording stand-in for Telegram while sending tokens out of the treasury and selling into the pool, and checks that the right alerts arrive.
 
-## Current execution evidence
+## Not yet tested
 
-### Treasury and deployment scripts (branch `feat/treasury-deploy-verify`)
+- Deployment on BSC Testnet itself (needs owner keys and test BNB; `script/deploy-testnet.sh` is ready).
+- The Trust Wallet `open_url` deep link on a phone. The link format is from Trust Wallet's developer material; the BNB Smart Chain coin id `20000714` should be confirmed on a device.
+- Dashboard wallet flows with real wallets (send, approve, add token).
 
-- Foundry `forge 1.5.1`, `solc 0.8.24`: **44 passed, 0 failed** (13 unit, 2 invariant with 128,000 calls each, 29 Safe integration).
-- Slither 0.11.6, 102 detectors, `--fail-low`: **0 findings** (three intentional patterns are suppressed in place with a written reason).
-- Local end-to-end rehearsal on an anvil chain with chain ID 97 and the official Safe bytecode at canonical addresses: four Safes and the token deployed with `--broadcast`, manifests written, `VerifyContracts` passed, a key account as admin was rejected, and a simulation wrote no manifest. This is a rehearsal of the scripts, **not** evidence of a BSC Testnet deployment.
+## Evidence for this branch
 
-### Initial baseline
-
-- Solidity compilation: successful with `solc 0.8.24`, OpenZeppelin Contracts `5.6.1`, including token, testnet script, unit tests and invariant tests.
-- Foundry: `forge 1.7.1`, run via the official transient Linux binary package; `forge test -vvv` completed with **14 passed, 0 failed** (12 unit tests and 2 stateful invariants).
-- Stateless cap fuzz test: 256 runs. Each invariant: 256 runs × 500 calls (128,000 handler calls), with zero reverts in the generated handler sequence.
-- No Slither/static-analysis run, independent audit, testnet deployment, explorer verification or real-chain transaction has been performed. These remain release gates, not implied by local tests.
-- Next.js type generation, TypeScript, production build and platform healthcheck are validated separately during delivery; see the delivery report for current results.
+`forge 1.5.1`, `solc 0.8.24`: 71 passed, 0 failed. Monitor: 20 passed. Slither 0.11.6 `--fail-low`: 0 findings. Rehearsal: deployment, verification and bot alerts all passed. Dashboard checked against the rehearsal chain on desktop and mobile with no console errors and no horizontal overflow.

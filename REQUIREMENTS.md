@@ -1,5 +1,7 @@
 # Phase 0 — Requirements and scope
 
+> **Superseded for the client deliverable.** The client's requirements in [`CLIENT_REQUIREMENTS.md`](./CLIENT_REQUIREMENTS.md) replace the token model below: the token now has a fixed supply with no mint, burn, pause or roles, and the system adds a locked USDT reserve, a PancakeSwap pool with a 12-month LP lock, a 3-of-5 treasury Safe and a monitoring bot. This file is kept as the original engineering baseline.
+
 **Status:** Baseline approved for engineering; commercial/token-economics decisions remain open.  
 **Release target:** BNB Smart Chain Testnet first. No production deployment has been performed or authorized.
 

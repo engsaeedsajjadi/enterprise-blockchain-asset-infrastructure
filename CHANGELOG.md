@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased — client requirements (DOLR)
+
+### Changed
+- **Token model replaced.** `DigitalAssetToken` (capped, mintable, pausable, role-based) is removed: its mint, pause and admin roles conflict with the client's fixed-supply requirement. `FixedSupplyToken` creates the whole supply once, enforces a 10,000,000,000 hard limit in the contract, and has no mint, burn, fee, pause or owner.
+- Treasury Safe defaults to 3-of-5. A single treasury Safe replaces the separate admin/minter/pauser Safes, which have nothing left to do.
+- `DeployToken.s.sol` replaced by `DeploySystem.s.sol`. Scripts accept chain 56 only with `CONFIRM_MAINNET`.
+- Dashboard: reserve report, liquidity lock page, Trust Wallet link, send/receive/add-token; mint, burn, pause and role screens removed.
+
+### Added
+- `ReserveVault` (locked USDT reserve with on-chain report and backing per token) and `LiquidityLock` (12-month LP lock), both ownerless, on a shared `TimeLockedVault`.
+- PancakeSwap V2 pool creation with LP minted straight into the lock; refuses pools that already have liquidity.
+- `config/bsc-mainnet.json` with real USDT; `contracts/libraries/BscAddresses.sol`.
+- Monitoring bot with Telegram alerts (`monitor/`), its tests, and an end-to-end bot check in the rehearsal.
+- `CLIENT_REQUIREMENTS.md`: requirement-by-requirement traceability.
+- Tests: 71 Solidity tests (including invariants and integration on official Safe and V2-AMM bytecode) and 20 bot tests.
+
 ## Unreleased — initial engineering baseline
 
 ### Added — treasury and deployment

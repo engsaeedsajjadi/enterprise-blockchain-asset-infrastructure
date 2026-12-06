@@ -8,7 +8,15 @@ Returns supported BSC chain IDs, public explorer metadata and booleans indicatin
 
 ## `GET /api/v1/dashboard?network=bsc-testnet[&address=0x…]`
 
-Supported `network`: `bsc-testnet`, `bsc-mainnet`. Optional `address` must be a valid EVM address. The handler checks `eth_chainId`, then returns the observed block and any configured token/Safe values. Token data includes metadata, decimals, total/max supply, cumulative burned supply, pause state, treasury balances, wallet balance/roles and up to 12 `Transfer` logs within a bounded recent-block window. The response declares the requested lookback; it is not a full transaction index.
+Supported `network`: `bsc-testnet`, `bsc-mainnet`. Optional `address` must be a valid EVM address. The handler checks `eth_chainId`, then returns the observed block and chain time and:
+
+- `token`: name, symbol, decimals, fixed `totalSupply`, `maxSupply` (the 10B limit), and the connected wallet's balance;
+- `treasury`: Safe address, token, reserve-asset and native balances, threshold and owner count;
+- `reserve`: vault, reserve asset and symbol, locked balance, declared minimum, whether it is met, backing per token, release time (from `ReserveVault.report()`);
+- `liquidity`: pair, lock, LP supply, LP locked and share in basis points, release time, pool reserves;
+- up to 12 `Transfer` logs within a bounded recent-block window. The response declares the lookback; it is not a full transaction index.
+
+Addresses come from `BSC_<NET>_TOKEN_ADDRESS`, `_TREASURY_ADDRESS`, `_RESERVE_VAULT_ADDRESS`, `_LIQUIDITY_LOCK_ADDRESS`, or by default from `deployments/<chainId>/`. All amounts are base-unit integers as strings.
 
 Typical states: `unconfigured` (RPC/token address missing), `rpc-only` (RPC connected, contract not configured), `ready`, `chain-mismatch`, `contract-unavailable`, `degraded`. Unavailable values are `null`/omitted, never silently zero.
 
@@ -27,4 +35,4 @@ Returns the same bounded recent token-transfer sample with transaction hashes an
 
 The dashboard calls `eth_chainId`, block/state reads and a recent `Transfer` log range. Public RPC providers impose range/rate/response limits. Production completeness requires a dedicated indexer, finality policy, cursor persistence, idempotency, reorg rollback, backfill, freshness monitoring and reconciliation against the chain. Do not use this bounded read route as a complete accounting ledger.
 
-No role-changing, mint, burn, transfer, approval or Safe proposal API is provided; users sign token actions in their injected wallet and manage treasury proposals in Safe.
+No transfer, approval or Safe proposal API is provided; users sign token actions in their wallet and manage treasury transactions in Safe. The token has no mint, burn or role functions to expose.
